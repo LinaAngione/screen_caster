@@ -1,0 +1,75 @@
+#[cfg(target_os = "windows")]
+pub mod capture {
+    use xcap::image::{RgbaImage};
+    use xcap::{Window, XCapError};
+    use xcap::Monitor;
+
+    pub fn primary_monitor() -> Result<Monitor, XCapError>{
+        return match Monitor::all() {
+            Ok(ms) => {
+                for m in ms {
+                    if m.is_primary() {
+                        return Ok(m);
+                    }
+                }
+                Err(XCapError::new("No primary monitor found"))
+            }
+            Err(e) => {
+                Err(e)
+            }
+        }
+    }
+
+    pub fn capture(monitor: Monitor) -> Result<RgbaImage, XCapError>{
+        match monitor.capture_image() {
+            Ok(img) => {
+                Ok(img)
+            }
+            Err(e) => {
+                println!("Failed to capture screenshot: {}", e);
+                Err(e)
+            }
+        }
+    }
+
+    pub fn capture_window(window: Window) -> Result<RgbaImage, XCapError> {
+        match window.capture_image() {
+            Ok(img) => {
+                Ok(img)
+            }
+            Err(e) => {
+                println!("Failed to capture screenshot of window {}: {}", window.title(), e);
+                Err(e)
+            }
+        }
+    }
+
+    pub fn windows_list() -> Vec<String> {
+        let windows = Window::all().unwrap();
+        let mut v = Vec::new();
+        for w in windows {
+            v.push(String::from(w.title()));
+        }
+        v
+    }
+
+    fn crop_rgba_image(img: &RgbaImage, x: u32, y: u32, width: u32, height: u32) -> RgbaImage {
+
+        let mut cropped_img = RgbaImage::new(width, height);
+
+        for j in 0..height {
+            for i in 0..width {
+                let orig_x = x + i;
+                let orig_y = y + j;
+
+                if orig_x < img.width() && orig_y < img.height() {
+                    let pixel = img.get_pixel(orig_x, orig_y);
+                    cropped_img.put_pixel(i, j, *pixel);
+                }
+            }
+        }
+
+        cropped_img
+    }
+}
+
