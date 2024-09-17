@@ -1,7 +1,7 @@
 mod filesystem;
 mod capture;
 
-
+use std::cmp::min;
 use egui::ViewportInfo;
 use eframe::egui::{self, ColorImage, TextureHandle};
 use eframe::{App, Frame};
@@ -33,7 +33,7 @@ impl Default for MyApp {
 
 
 impl App for MyApp {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut Frame) {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
         // Load the image file once if the texture is not set
         if self.texture.is_none() {
             let image_path = Path::new("assets/no_signal.jpg");
@@ -76,16 +76,15 @@ impl App for MyApp {
         // Display the image in the UI
         egui::CentralPanel::default().show(ctx, |ui| {
             let tex_size = (self.texture.as_ref().unwrap().size()[0] as f32,self.texture.as_ref().unwrap().size()[1] as f32);
-            let monitor_size:(f32,f32) = (1920.0, 1080.0); /*TODO: dynamically get screen size*/
-            let window_size = (ctx.input(|i: &egui::InputState| i.screen_rect()).width(),
-                                        ctx.input(|i: &egui::InputState| i.screen_rect()).height());
-
+            let window_size = Vec2::new(ctx.input(|i: &egui::InputState| i.screen_rect()).width(),
+                                              ctx.input(|i: &egui::InputState| i.screen_rect()).height());
             let monitor_size = ctx.input(|i: &egui::InputState| i.viewport().clone()).monitor_size.unwrap().clone();
             println!("{}", monitor_size);
+            let resize_factor = (window_size[0] / monitor_size[0]).min(window_size[1] / monitor_size[1]);
             ui.add_sized(ui.available_size(), Image::from_texture(
                 SizedTexture::new(self.texture.as_ref().unwrap().id(),
-                                  Vec2::new(tex_size.0 * ctx.used_size().x / monitor_size.0,
-                                            tex_size.1 / (monitor_size.1 - ctx.used_size().y) / monitor_size.1)))
+                                  (tex_size.0 * resize_factor,
+                                        tex_size.1 * resize_factor)))
                                   /*{
                 if let Some(texture) = &self.texture {
                     // Draw the image as a texture
