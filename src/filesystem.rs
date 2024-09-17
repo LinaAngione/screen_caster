@@ -1,7 +1,7 @@
 pub mod fs {
     use std::fs;
 
-    pub static IMG_OUT: &'static str = "output_imgs";
+    pub static IMG_OUT: &'static str = "assets";
 
 
     pub fn img_out_path<'a, S: AsRef<str> + std::fmt::Display>(img_name: S) -> String {

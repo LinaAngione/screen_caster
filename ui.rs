@@ -68,7 +68,7 @@ pub mod ui {
                         }
                     }
                     buff.push_back(frame);
-                    println!("thread is sleeping for {} microseconds \n buff_len: {}", wait_time.as_micros(), buff.len());
+                    //println!("thread is sleeping for {} microseconds \n buff_len: {}", wait_time.as_micros(), buff.len());
                     thread::sleep(wait_time);
                 }
             });
@@ -76,7 +76,7 @@ pub mod ui {
             (
                 Self{
                     state: State::StartTimer,
-                    frame_handle: Handle::from_path("output_imgs/no_signal.jpg"),
+                    frame_handle: Handle::from_path("assets/no_signal.jpg"),
                     frames_queue: arc_clone,
                     timer : Instant::now(),
                 },
@@ -111,7 +111,7 @@ pub mod ui {
                             let mut v = self.frames_queue.lock().unwrap();
                             let frame =  match v.pop_front() {
                                 None => {
-                                    println!("update ended");
+                                    self.state = State::StartTimer;
                                     return Command::none();
                                 }
                                 Some(f) => {f}
@@ -126,7 +126,6 @@ pub mod ui {
         }
 
         fn view(&self) -> Element<Self::Message> {
-
             let image = Image::new(self.frame_handle.clone())
                 .width(Length::Fill)
                 .height(Length::Fill);
@@ -145,7 +144,7 @@ pub mod ui {
 
         fn subscription(&self) -> Subscription<Message> {
             println!("subscription");
-            time::every(Duration::from_micros(1)).map(|_| Message::NewFrame)
+            time::every(Duration::from_micros(100)).map(|_| Message::NewFrame)
         }
 
     }
