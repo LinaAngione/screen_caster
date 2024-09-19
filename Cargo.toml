@@ -10,7 +10,7 @@ edition = "2021"
 #screenshots = "0.8.10"
 time = "0.3.36"
 
-winapi = { version = "0.3", features = ["winuser"] }
+winapi = { version = "0.3", features = ["winuser", "windowsx"] }
 
 dirs = "5.0.1"
 

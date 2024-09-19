@@ -1,33 +1,34 @@
 mod filesystem;
 mod capture;
+mod system;
 
-use std::any::{Any, TypeId};
+use crate::system::get_window_position;
 use crate::capture::capture::{capture, primary_monitor};
 use std::collections::VecDeque;
-use std::fmt::Debug;
-use egui::{ViewportBuilder};
+use egui::{ Rect, ViewportBuilder};
 use eframe::egui::{self, ColorImage, TextureHandle};
 use eframe::{App, Frame, HardwareAcceleration, Theme};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+use eframe::emath::Pos2;
 use egui::{Image, TextureOptions, Vec2};
 use egui::load::SizedTexture;
-use image::{GenericImageView, RgbaImage};
+use image::{RgbaImage};
 
 const BUFF_SIZE : usize = 6;  // better if even
 const FRAMERATE : usize = 60;
 const FRAMEPERIOD: f64 = 1.0/(FRAMERATE as f64);
 const WAIT_FRAME : Duration = Duration::from_micros((FRAMEPERIOD * 1_000_000.0) as u64);
-
+const WINDOW_NAME : &str = "Screen Caster";
 
 fn main() -> Result<(), eframe::Error> {
 
     // Configure the native window options
     let vpb = ViewportBuilder{
-        title: None,
-        app_id: None,
+        title: Some(WINDOW_NAME.to_string()),
+        app_id: Some("Window id".to_string()),
         position: None,
         inner_size: None,
         min_inner_size: Some(Vec2::new(450.0, 200.0)),
@@ -39,13 +40,13 @@ fn main() -> Result<(), eframe::Error> {
         transparent: None,
         decorations: None,
         icon: None,
-        active: None,
-        visible: None,
+        active: Some(true),
+        visible: Some(true),
         fullsize_content_view: None,
-        title_shown: None,
+        title_shown: Some(true),
         titlebar_buttons_shown: None,
         titlebar_shown: None,
-        drag_and_drop: None,
+        drag_and_drop: Some(true),
         taskbar: None,
         close_button: None,
         minimize_button: None,
@@ -118,7 +119,7 @@ fn main() -> Result<(), eframe::Error> {
 
     // Run the app
     eframe::run_native(
-        "Screen Caster",    // Window title
+        "Screen Caster App",    // Window title
         options,
         Box::new(|_cc| Ok(Box::new(MyApp::new(arc_clone)))),
     )
@@ -130,9 +131,12 @@ struct MyApp {
     next_frame: Option<RgbaImage>,
     wait_frame: Duration,
     timer: Instant,
-
+    window_size: Rect,
+    window_pos: Pos2,
+    frame_to_skip : usize,
 }
 
+const FRAME_DELAY_ON_WINDOW_MODIFICATION : usize = 10;
 impl MyApp{
     fn new(buffer_arc: Arc<Mutex<VecDeque<RgbaImage>>>) -> Self {
         MyApp {
@@ -141,15 +145,39 @@ impl MyApp{
             next_frame: None,
             wait_frame: WAIT_FRAME,
             timer: Instant::now(),
+            window_size: Rect::NOTHING,
+            window_pos: Pos2::default(),
+            frame_to_skip: 0,
         }
     }
+
+    fn window_is_resizing(&mut self, new_size: Rect) -> bool {
+        if self.window_size != new_size {
+            self.frame_to_skip = FRAME_DELAY_ON_WINDOW_MODIFICATION;
+            return true
+        }
+        false
+    }
+
+    fn window_is_moving(&mut self, new_pos: Pos2) -> bool {
+        if self.window_pos != new_pos {
+            self.frame_to_skip = FRAME_DELAY_ON_WINDOW_MODIFICATION;
+            return true
+        }
+        false
+    }
+
 }
 
 impl App for MyApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
 
+        let window_new_size = ctx.input(|i: &egui::InputState| i.screen_rect());
+        let window_new_pos = get_window_position(WINDOW_NAME).unwrap_or_else(||{self.window_pos});
+
+
         //load default image
-        if self.next_frame.is_none() && self.texture.is_none(){
+        if self.next_frame.is_none() && self.texture.is_none() {
             let image_path = Path::new("assets/no_signal.jpg");
             // Load the image using the `image` crate
             if let Ok(image) = image::open(image_path) {
@@ -166,8 +194,11 @@ impl App for MyApp {
         }
 
         //every 1/FRAMERATE secs a new frame is taken from buffer and used as texture
-        if self.timer.elapsed() >= self.wait_frame {
-            //println!("{}  ||  {}", self.timer.elapsed().as_micros(), self.wait_frame.as_micros());
+        if self.timer.elapsed() >= self.wait_frame
+            && !self.window_is_resizing(window_new_size)  // in this piece of code there are blocking operation so
+            && !self.window_is_moving(window_new_pos)     // when we move or resize the window they cause some lag
+            &&  self.frame_to_skip == 0 {                 // solution: skip when the window is moved or resized
+
             let mut buff = self.image_buffer.as_ref().unwrap().lock().unwrap();
             let image = buff.pop_front();
             match image {
@@ -181,6 +212,11 @@ impl App for MyApp {
             self.timer = Instant::now();
         }
 
+        //update state of window
+        self.window_size = window_new_size;
+        self.window_pos = window_new_pos;
+        self.frame_to_skip = self.frame_to_skip.checked_sub(1).unwrap_or_else(||{ 0usize });
+
         egui::SidePanel::left("stream control")
             .resizable(false)
             .show(ctx, |ui| {
@@ -191,10 +227,8 @@ impl App for MyApp {
         // Display the image in the UI
         egui::CentralPanel::default().show(ctx, |ui| {
             let tex_size = (self.texture.as_ref().unwrap().size()[0] as f32,self.texture.as_ref().unwrap().size()[1] as f32);
-            let window_size = Vec2::new(ctx.input(|i: &egui::InputState| i.screen_rect()).width(),
-                                              ctx.input(|i: &egui::InputState| i.screen_rect()).height());
             let monitor_size = ctx.input(|i: &egui::InputState| i.viewport().clone()).monitor_size.unwrap().clone();
-            let resize_factor = (window_size[0] / monitor_size[0]).min(window_size[1] / monitor_size[1]) * 0.6;
+            let resize_factor = (self.window_size.width() / monitor_size[0]).min(self.window_size.height() / monitor_size[1]) * 0.6;
             ui.add_sized(ui.available_size(), Image::from_texture(
                 SizedTexture::new(self.texture.as_ref().unwrap().id(),
                                   (tex_size.0 * resize_factor,
@@ -202,12 +236,11 @@ impl App for MyApp {
             ))
         });
 
-
-        ctx.viewport().
         //read request_repaint_after docs to understand the division by 2
         ctx.request_repaint_after(self.wait_frame / 2);
     }
 }
+
 
 
 

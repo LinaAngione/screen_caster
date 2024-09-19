@@ -1,5 +1,6 @@
 #[cfg(target_os = "windows")]
 pub mod capture {
+    use egui::pos2;
     use xcap::image::{RgbaImage};
     use xcap::{Window, XCapError};
     use xcap::Monitor;
@@ -45,12 +46,26 @@ pub mod capture {
     }
 
     pub fn windows_list() -> Vec<String> {
-        let windows = Window::all().unwrap();
+        let windows = Window::all().unwrap().into_iter();
         let mut v = Vec::new();
         for w in windows {
             v.push(String::from(w.title()));
         }
         v
+    }
+
+    pub fn windows_pos() -> Option<egui::Pos2> {
+        let windows = Window::all().unwrap().into_iter().nth(1);
+        match windows {
+            None => {
+                None
+            }
+            Some(w) => {
+                Some(pos2(w.x() as f32, w.y() as f32))
+            }
+        }
+
+
     }
 
     fn crop_rgba_image(img: &RgbaImage, x: u32, y: u32, width: u32, height: u32) -> RgbaImage {
