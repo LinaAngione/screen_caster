@@ -3,9 +3,9 @@ mod capture;
 mod system;
 
 use crate::system::get_window_position;
-use crate::capture::capture::{capture, primary_monitor};
+use crate::capture::capture::{capture, primary_monitor, windows_list};
 use std::collections::VecDeque;
-use egui::{ Rect, ViewportBuilder};
+use egui::{Color32, Rect, ViewportBuilder};
 use eframe::egui::{self, ColorImage, TextureHandle};
 use eframe::{App, Frame, HardwareAcceleration, Theme};
 use std::path::Path;
@@ -17,11 +17,12 @@ use egui::{Image, TextureOptions, Vec2};
 use egui::load::SizedTexture;
 use image::{RgbaImage};
 
-const BUFF_SIZE : usize = 6;  // better if even
-const FRAMERATE : usize = 60;
+const BUFF_SIZE : usize = 4;  // better if even
+const FRAMERATE : usize = 30;
 const FRAMEPERIOD: f64 = 1.0/(FRAMERATE as f64);
 const WAIT_FRAME : Duration = Duration::from_micros((FRAMEPERIOD * 1_000_000.0) as u64);
 const WINDOW_NAME : &str = "Screen Caster";
+const SIDE_PANEL_PERC_WIDTH: f32 = 0.25;
 
 fn main() -> Result<(), eframe::Error> {
 
@@ -125,18 +126,23 @@ fn main() -> Result<(), eframe::Error> {
     )
 }
 
+#[derive(PartialEq, Debug)]
+enum Stream {
+    None,
+    Screen,
+    Window,
+}
+
 struct MyApp {
     texture: Option<TextureHandle>, // To store the image texture
     image_buffer: Option<Arc<Mutex<VecDeque<RgbaImage>>>>,
     next_frame: Option<RgbaImage>,
     wait_frame: Duration,
     timer: Instant,
-    window_size: Rect,
-    window_pos: Pos2,
-    frame_to_skip : usize,
+    stream: Stream,
 }
 
-const FRAME_DELAY_ON_WINDOW_MODIFICATION : usize = 10;
+const FRAME_DELAY_ON_WINDOW_MODIFICATION : usize = 60;
 impl MyApp{
     fn new(buffer_arc: Arc<Mutex<VecDeque<RgbaImage>>>) -> Self {
         MyApp {
@@ -145,39 +151,18 @@ impl MyApp{
             next_frame: None,
             wait_frame: WAIT_FRAME,
             timer: Instant::now(),
-            window_size: Rect::NOTHING,
-            window_pos: Pos2::default(),
-            frame_to_skip: 0,
+            stream: Stream::None,
         }
     }
-
-    fn window_is_resizing(&mut self, new_size: Rect) -> bool {
-        if self.window_size != new_size {
-            self.frame_to_skip = FRAME_DELAY_ON_WINDOW_MODIFICATION;
-            return true
-        }
-        false
-    }
-
-    fn window_is_moving(&mut self, new_pos: Pos2) -> bool {
-        if self.window_pos != new_pos {
-            self.frame_to_skip = FRAME_DELAY_ON_WINDOW_MODIFICATION;
-            return true
-        }
-        false
-    }
-
 }
 
 impl App for MyApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
 
-        let window_new_size = ctx.input(|i: &egui::InputState| i.screen_rect());
-        let window_new_pos = get_window_position(WINDOW_NAME).unwrap_or_else(||{self.window_pos});
-
+        //let window_new_pos = get_window_position(WINDOW_NAME).unwrap_or_else(||{self.window_pos});
 
         //load default image
-        if self.next_frame.is_none() && self.texture.is_none() {
+        if self.stream == Stream::None && self.texture == None {
             let image_path = Path::new("assets/no_signal.jpg");
             // Load the image using the `image` crate
             if let Ok(image) = image::open(image_path) {
@@ -195,10 +180,11 @@ impl App for MyApp {
 
         //every 1/FRAMERATE secs a new frame is taken from buffer and used as texture
         if self.timer.elapsed() >= self.wait_frame
-            && !self.window_is_resizing(window_new_size)  // in this piece of code there are blocking operation so
-            && !self.window_is_moving(window_new_pos)     // when we move or resize the window they cause some lag
-            &&  self.frame_to_skip == 0 {                 // solution: skip when the window is moved or resized
-
+            //&& !self.window_is_resizing(window_new_size)  // in this piece of code there are blocking operation so
+            //&& !self.window_is_moving(window_new_pos)     // when we move or resize the window they cause some lag
+            //&& self.frame_to_skip == 0                    // solution: skip when the window is moved or resized
+            && self.stream == Stream::Screen
+        {
             let mut buff = self.image_buffer.as_ref().unwrap().lock().unwrap();
             let image = buff.pop_front();
             match image {
@@ -213,22 +199,57 @@ impl App for MyApp {
         }
 
         //update state of window
-        self.window_size = window_new_size;
-        self.window_pos = window_new_pos;
-        self.frame_to_skip = self.frame_to_skip.checked_sub(1).unwrap_or_else(||{ 0usize });
+        //self.window_size = window_new_size;
+        //self.window_pos = window_new_pos;
+        //self.frame_to_skip = self.frame_to_skip.checked_sub(1).unwrap_or_else(||{ 0usize });
 
-        egui::SidePanel::left("stream control")
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.heading("Stream control");
-                ui.label("we will add here input to control the stream");
-            });
+        let window_size = ctx.input(|i: &egui::InputState| i.screen_rect());
+
+        if self.stream != Stream::Window {
+            egui::SidePanel::left("STREAM CONTROL")
+                .exact_width(window_size.width() * SIDE_PANEL_PERC_WIDTH)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui. add_space(5.0);
+                    ui.heading("STREAM CONTROL");
+                    ui. add_space(10.0);
+                    if self.stream != Stream::Screen && ui.add(egui::Button::new("Stream screen")).clicked() {
+                        self.stream = Stream::Screen;
+                    }
+                    else if self.stream == Stream::Screen && ui.add(egui::Button::new("Stop")).clicked() {
+                        self.stream = Stream::None;
+                    }
+                    ui. add_space(10.0);
+                    if self.stream != Stream::Window && ui.add(egui::Button::new("Stream window")).clicked() {
+                        self.stream = Stream::Window;
+                    }
+                    else if self.stream == Stream::Window && ui.add(egui::Button::new("Stop")).clicked() {
+                        self.stream = Stream::None;
+                    }
+                });
+        }
+        else {
+            let windows_name = windows_list();
+            egui::SidePanel::left("WINDOWS AVAILABLE")
+                .exact_width(window_size.width() * SIDE_PANEL_PERC_WIDTH)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui. add_space(5.0);
+                    ui.heading("AVAILABLE WINDOWS");
+                    ui. add_space(10.0);
+                    for n in windows_name {
+                        if n.len() == 0 { continue }
+                        ui.add(egui::Button::new(n));
+                        ui.add_space(10.0);
+                    }
+                });
+        }
 
         // Display the image in the UI
         egui::CentralPanel::default().show(ctx, |ui| {
             let tex_size = (self.texture.as_ref().unwrap().size()[0] as f32,self.texture.as_ref().unwrap().size()[1] as f32);
             let monitor_size = ctx.input(|i: &egui::InputState| i.viewport().clone()).monitor_size.unwrap().clone();
-            let resize_factor = (self.window_size.width() / monitor_size[0]).min(self.window_size.height() / monitor_size[1]) * 0.6;
+            let resize_factor = (window_size.width() / monitor_size[0]).min(window_size.height() / monitor_size[1]) * 0.6;
             ui.add_sized(ui.available_size(), Image::from_texture(
                 SizedTexture::new(self.texture.as_ref().unwrap().id(),
                                   (tex_size.0 * resize_factor,
