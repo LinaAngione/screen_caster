@@ -73,11 +73,11 @@ impl<T:Send> DoubleBuffer<T> {
     }
 
     pub fn get_producer(&self) -> MutexGuard<'_, VecDeque<T>> {
-        self.get_producer()
+        self.buffers[self.indices.producer()].lock().unwrap()
     }
 
     pub fn get_consumer(&self) -> MutexGuard<'_, VecDeque<T>> {
-        self.get_consumer()
+        self.buffers[self.indices.consumer()].lock().unwrap()
     }
 
     pub fn produce(&self, item: T) {
@@ -87,11 +87,9 @@ impl<T:Send> DoubleBuffer<T> {
             match self.indices.require_switch() {
                 true => {
                     println!("producer sleep");
-
                     //wait
                     let _guard = self.cv.wait_while(self.indices.pending_request.lock().unwrap(), |p| {*p == true}).unwrap();
                     println!("producer wake");
-
                 }
                 false => {
                     //notify
