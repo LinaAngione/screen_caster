@@ -6,7 +6,7 @@ pub mod capture {
     use xcap::Monitor;
 
     pub fn primary_monitor() -> Result<Monitor, XCapError>{
-        return match Monitor::all() {
+        match Monitor::all() {
             Ok(ms) => {
                 for m in ms {
                     if m.is_primary() {
@@ -52,6 +52,10 @@ pub mod capture {
             v.push(String::from(w.title()));
         }
         v
+    }
+
+    pub fn get_window(name: &str) -> Option<Window> {
+        Window::all().unwrap().into_iter().find(|w| {w.title() == name})
     }
 
     pub fn windows_pos() -> Option<egui::Pos2> {

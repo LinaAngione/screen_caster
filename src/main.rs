@@ -1,28 +1,29 @@
 mod filesystem;
 mod capture;
 mod system;
+mod double_buffer;
 
-use crate::system::get_window_position;
-use crate::capture::capture::{capture, primary_monitor, windows_list};
-use std::collections::VecDeque;
-use egui::{Color32, Rect, ViewportBuilder};
+use std::ops::Deref;
+use crate::capture::capture::{capture, capture_window, get_window, primary_monitor, windows_list};
+use egui::{Color32, ViewportBuilder};
 use eframe::egui::{self, ColorImage, TextureHandle};
 use eframe::{App, Frame, HardwareAcceleration, Theme};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
-use eframe::emath::Pos2;
 use egui::{Image, TextureOptions, Vec2};
 use egui::load::SizedTexture;
 use image::{RgbaImage};
+use crate::double_buffer::DoubleBuffer;
 
-const BUFF_SIZE : usize = 4;  // better if even
-const FRAMERATE : usize = 30;
+const BUFF_SIZE : usize = 10;
+const FRAMERATE : usize = 60;
 const FRAMEPERIOD: f64 = 1.0/(FRAMERATE as f64);
 const WAIT_FRAME : Duration = Duration::from_micros((FRAMEPERIOD * 1_000_000.0) as u64);
 const WINDOW_NAME : &str = "Screen Caster";
 const SIDE_PANEL_PERC_WIDTH: f32 = 0.25;
+
 
 fn main() -> Result<(), eframe::Error> {
 
@@ -75,46 +76,55 @@ fn main() -> Result<(), eframe::Error> {
         persistence_path: None,
     };
 
-    let arc = Arc::new(Mutex::new(VecDeque::new()));
-    let arc_clone = arc.clone();
-    let delay = Duration::from_micros(400);
+    let state = Arc::new(RwLock::new(State::None));
+    let state_cpy = state.clone();
+    let buf = DoubleBuffer::new(BUFF_SIZE);
+    let buf_cpy = buf.clone();
+
     /* thread that capture the screen and saves it in a buffer*/
     thread::spawn(move ||{
-        let mut wait_time = Duration::from_micros(0);
+
         loop {
-            let frame;
-            frame = match capture(primary_monitor().expect("no primary monitor found")) {
-                Ok(frame) => { frame },
-                Err(_) => {
-                    eprint!("failed to capture frame");
-                    continue;
+
+            /*reading frame*/
+            match state.read().unwrap().clone() {
+
+                State::None => {
+                },
+
+                State::Screen => {
+
+                    match primary_monitor() {
+                        Ok(m) => {
+                            match capture(m) {
+                                Ok(image) => {buf.produce(image);}
+                                Err(e) => { eprintln!("Cannot capture screen: {}", e); }
+                            }
+                        }
+                        Err(e) => {
+                            *(state.write().unwrap()) = State::None;
+                            eprintln!("No primary monitor found: {}", e);
+                            continue;
+                        }
+                    };
                 }
+
+                State::Window(name) => {
+                    match get_window(name.as_str()) {
+                        None => { eprintln!("Window not found"); }
+                        Some(w) => {
+                            match capture_window(w) {
+                                Ok(image) => { buf.produce(image); }
+                                Err(e) => { eprintln!("Cannot capture window: {}", e); }
+                            }
+                        }
+                    }
+                },
+
+                State::ChooseWindow => {
+                }
+
             };
-
-            let mut buff = (*arc).lock().unwrap();
-
-            //if buffer is full delete the oldest frame
-            if buff.len() == BUFF_SIZE {
-                buff.pop_front();
-            }
-
-            //change sleep time based on buffer size
-            if buff.len() >= BUFF_SIZE / 2 {
-                wait_time =  match wait_time.checked_add(delay) {
-                    None => { wait_time }
-                    Some(d) => { d }
-                }
-            }
-            else {
-                wait_time =  match wait_time.checked_sub(delay * 5) {
-                    None => { Duration::from_micros(0) }
-                    Some(d) => { d }
-                }
-            }
-            buff.push_back(frame);
-            //println!("thread is sleeping for {} microseconds \n buff_len: {}", wait_time.as_micros(), buff.len());
-            drop(buff);
-            thread::sleep(wait_time);
         }
     });
 
@@ -122,73 +132,74 @@ fn main() -> Result<(), eframe::Error> {
     eframe::run_native(
         "Screen Caster App",    // Window title
         options,
-        Box::new(|_cc| Ok(Box::new(MyApp::new(arc_clone)))),
+        Box::new(|_cc| Ok(Box::new(MyApp::new(buf_cpy, state_cpy)))),
     )
 }
 
-#[derive(PartialEq, Debug)]
-enum Stream {
+#[derive(PartialEq, Debug, Clone)]
+enum State {
     None,
+    ChooseWindow,
     Screen,
-    Window,
+    Window(String),
 }
 
 struct MyApp {
     texture: Option<TextureHandle>, // To store the image texture
-    image_buffer: Option<Arc<Mutex<VecDeque<RgbaImage>>>>,
+    image_buffer: DoubleBuffer<RgbaImage>,
     next_frame: Option<RgbaImage>,
     wait_frame: Duration,
     timer: Instant,
-    stream: Stream,
+    stream: Arc<RwLock<State>>,
 }
 
-const FRAME_DELAY_ON_WINDOW_MODIFICATION : usize = 60;
 impl MyApp{
-    fn new(buffer_arc: Arc<Mutex<VecDeque<RgbaImage>>>) -> Self {
+    fn new(buf: DoubleBuffer<RgbaImage>, state: Arc<RwLock<State>>) -> Self {
         MyApp {
             texture: None,
-            image_buffer: Some(buffer_arc),
+            image_buffer: buf,
             next_frame: None,
             wait_frame: WAIT_FRAME,
             timer: Instant::now(),
-            stream: Stream::None,
+            stream: state,
         }
     }
 }
 
+//windopos
+//let window_new_pos = get_window_position(WINDOW_NAME).unwrap_or_else(||{self.window_pos});
+
 impl App for MyApp {
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
 
-        //let window_new_pos = get_window_position(WINDOW_NAME).unwrap_or_else(||{self.window_pos});
+        let stream_state = self.stream.read().unwrap().clone();
+        let window_size = ctx.input(|i: &egui::InputState| i.screen_rect());
 
         //load default image
-        if self.stream == Stream::None && self.texture == None {
+        if stream_state == State::None && self.texture == None {
             let image_path = Path::new("assets/no_signal.jpg");
             // Load the image using the `image` crate
             if let Ok(image) = image::open(image_path) {
                 let size = [image.width() as usize, image.height() as usize];
                 let image_buffer = image.to_rgba8(); // Convert to RGBA8 format
                 let pixels = image_buffer.as_flat_samples(); // Flatten the pixel data
-
                 // Create a ColorImage from the pixel data
                 let color_image = ColorImage::from_rgba_unmultiplied(size, pixels.as_slice());
-
                 // Upload the image as a texture to egui's context
                 self.texture = Some(ctx.load_texture("image_texture", color_image, TextureOptions::LINEAR));
             }
         }
 
         //every 1/FRAMERATE secs a new frame is taken from buffer and used as texture
-        if self.timer.elapsed() >= self.wait_frame
-            //&& !self.window_is_resizing(window_new_size)  // in this piece of code there are blocking operation so
-            //&& !self.window_is_moving(window_new_pos)     // when we move or resize the window they cause some lag
-            //&& self.frame_to_skip == 0                    // solution: skip when the window is moved or resized
-            && self.stream == Stream::Screen
+        if self.timer.elapsed() >= self.wait_frame &&
+            stream_state != State::None &&
+            stream_state != State::ChooseWindow
         {
-            let mut buff = self.image_buffer.as_ref().unwrap().lock().unwrap();
-            let image = buff.pop_front();
-            match image {
-                None => { println!("no frame available") }
+            match self.image_buffer.consume() {
+                None => {
+                    //println!("no frame available")
+                }
                 Some(image) => {
                     let color_image = ColorImage::
                     from_rgba_unmultiplied([image.width() as usize, image.height() as usize], &image.to_vec());
@@ -198,51 +209,85 @@ impl App for MyApp {
             self.timer = Instant::now();
         }
 
-        //update state of window
-        //self.window_size = window_new_size;
-        //self.window_pos = window_new_pos;
-        //self.frame_to_skip = self.frame_to_skip.checked_sub(1).unwrap_or_else(||{ 0usize });
+        match stream_state {
 
-        let window_size = ctx.input(|i: &egui::InputState| i.screen_rect());
+            State::None => {
+                egui::SidePanel::left("STREAM CONTROL")
+                    .exact_width(window_size.width() * SIDE_PANEL_PERC_WIDTH)
+                    .resizable(false)
+                    .show(ctx, |ui| {
+                        ui. add_space(5.0);
+                        ui.heading("STREAM CONTROL");
+                        ui. add_space(10.0);
+                        let visual = ui.visuals_mut();
+                        visual.widgets.active.weak_bg_fill = Color32::LIGHT_GREEN;
+                        if ui.add(egui::Button::new("Stream screen")).clicked() {
+                            *(self.stream.write().unwrap()) = State::Screen;
+                        }
+                        ui. add_space(10.0);
+                        if ui.add(egui::Button::new("Stream window")).clicked() {
+                            *(self.stream.write().unwrap()) = State::ChooseWindow;
+                        }
+                    });
+            }
 
-        if self.stream != Stream::Window {
-            egui::SidePanel::left("STREAM CONTROL")
-                .exact_width(window_size.width() * SIDE_PANEL_PERC_WIDTH)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    ui. add_space(5.0);
-                    ui.heading("STREAM CONTROL");
-                    ui. add_space(10.0);
-                    if self.stream != Stream::Screen && ui.add(egui::Button::new("Stream screen")).clicked() {
-                        self.stream = Stream::Screen;
-                    }
-                    else if self.stream == Stream::Screen && ui.add(egui::Button::new("Stop")).clicked() {
-                        self.stream = Stream::None;
-                    }
-                    ui. add_space(10.0);
-                    if self.stream != Stream::Window && ui.add(egui::Button::new("Stream window")).clicked() {
-                        self.stream = Stream::Window;
-                    }
-                    else if self.stream == Stream::Window && ui.add(egui::Button::new("Stop")).clicked() {
-                        self.stream = Stream::None;
-                    }
-                });
-        }
-        else {
-            let windows_name = windows_list();
-            egui::SidePanel::left("WINDOWS AVAILABLE")
-                .exact_width(window_size.width() * SIDE_PANEL_PERC_WIDTH)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    ui. add_space(5.0);
-                    ui.heading("AVAILABLE WINDOWS");
-                    ui. add_space(10.0);
-                    for n in windows_name {
-                        if n.len() == 0 { continue }
-                        ui.add(egui::Button::new(n));
-                        ui.add_space(10.0);
-                    }
-                });
+            State::Screen => {
+                egui::SidePanel::left("STREAMING PRIMARY MONITOR")
+                    .exact_width(window_size.width() * SIDE_PANEL_PERC_WIDTH)
+                    .resizable(false)
+                    .show(ctx, |ui| {
+                        ui. add_space(5.0);
+                        ui.heading("STREAMING PRIMARY MONITOR");
+                        ui. add_space(10.0);
+                        let visual = ui.visuals_mut();
+                        visual.widgets.active.weak_bg_fill = Color32::RED;
+                        if ui.add(egui::Button::new("Stop")).clicked() {
+                            *(self.stream.write().unwrap()) = State::None;
+                        }
+                    });
+            }
+
+            State::Window(ref n) => {
+                egui::SidePanel::left(format!("STREAMING {}", n.to_uppercase()))
+                    .exact_width(window_size.width() * SIDE_PANEL_PERC_WIDTH)
+                    .resizable(false)
+                    .show(ctx, |ui| {
+                        ui. add_space(5.0);
+                        ui.heading(format!("STREAMING {}", n.to_uppercase()));
+                        ui. add_space(10.0);
+                        let visual = ui.visuals_mut();
+                        visual.widgets.active.weak_bg_fill = Color32::RED;
+                        if ui.add(egui::Button::new("Stop")).clicked() {
+                            *(self.stream.write().unwrap()) = State::None;
+                        }
+                    });
+            }
+
+            State::ChooseWindow => {
+                let windows_name = windows_list();
+                egui::SidePanel::left("CHOOSE WINDOW TO STREAM")
+                    .exact_width(window_size.width() * SIDE_PANEL_PERC_WIDTH)
+                    .resizable(false)
+                    .show(ctx, |ui| {
+                        ui. add_space(5.0);
+                        ui.heading("CHOOSE WINDOW TO STREAM");
+                        ui. add_space(10.0);
+                        let visual = ui.visuals_mut();
+                        visual.widgets.active.weak_bg_fill = Color32::LIGHT_GREEN;
+                        for n in windows_name {
+                            if n.len() == 0 { continue }
+                            if ui.add(egui::Button::new(n.clone())).clicked() {
+                                *(self.stream.write().unwrap()) = State::Window(n);
+                            };
+                            ui.add_space(10.0);
+                        }
+                        let visual = ui.visuals_mut();
+                        visual.widgets.active.weak_bg_fill = Color32::RED;
+                        if ui.add(egui::Button::new("Back")).clicked() {
+                            *(self.stream.write().unwrap()) = State::None;
+                        };
+                    });
+            }
         }
 
         // Display the image in the UI
@@ -256,6 +301,11 @@ impl App for MyApp {
                                         tex_size.1 * resize_factor))
             ))
         });
+
+        if stream_state != *self.stream.read().unwrap() {
+            println!("resetting buffer");
+            self.image_buffer.reset();
+        }
 
         //read request_repaint_after docs to understand the division by 2
         ctx.request_repaint_after(self.wait_frame / 2);
