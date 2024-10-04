@@ -1,6 +1,7 @@
-#[cfg(target_os = "windows")]
+#![allow(dead_code)]
 pub mod capture {
-    use egui::pos2;
+
+    use egui::{pos2};
     use xcap::image::{RgbaImage};
     use xcap::{Window, XCapError};
     use xcap::Monitor;
@@ -21,7 +22,7 @@ pub mod capture {
         }
     }
 
-    pub fn capture(monitor: Monitor) -> Result<RgbaImage, XCapError>{
+    pub fn capture(monitor: &Monitor) -> Result<RgbaImage, XCapError> {
         match monitor.capture_image() {
             Ok(img) => {
                 Ok(img)
@@ -33,7 +34,8 @@ pub mod capture {
         }
     }
 
-    pub fn capture_window(window: Window) -> Result<RgbaImage, XCapError> {
+
+    pub fn capture_window(window: &Window) -> Result<RgbaImage, XCapError> {
         match window.capture_image() {
             Ok(img) => {
                 Ok(img)
@@ -55,7 +57,16 @@ pub mod capture {
     }
 
     pub fn get_window(name: &str) -> Option<Window> {
-        Window::all().unwrap().into_iter().find(|w| {w.title() == name})
+        let list = Window::all();
+        match list {
+            Ok(list) => {
+                list.into_iter().find(|w| {w.title() == name})
+            }
+            Err(e) => {
+                eprintln!("{}", e);
+                None
+            }
+        }
     }
 
     pub fn windows_pos() -> Option<egui::Pos2> {
@@ -72,7 +83,7 @@ pub mod capture {
 
     }
 
-    fn crop_rgba_image(img: &RgbaImage, x: u32, y: u32, width: u32, height: u32) -> RgbaImage {
+    pub fn crop_rgba_image(img: &RgbaImage, x: u32, y: u32, width: u32, height: u32) -> RgbaImage {
 
         let mut cropped_img = RgbaImage::new(width, height);
 
@@ -90,5 +101,6 @@ pub mod capture {
 
         cropped_img
     }
+
 }
 

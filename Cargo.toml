@@ -3,21 +3,13 @@ name = "screen_caster"
 version = "0.1.0"
 edition = "2021"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+[profile.dev.package."*"]
+opt-level = 3
 
 [dependencies]
-#iced = { version = "0.12.1", features = ["image", "smol"] }
-#screenshots = "0.8.10"
+
 time = "0.3.36"
-
-winapi = { version = "0.3", features = ["winuser", "windowsx"] }
-
-dirs = "5.0.1"
-
-hex = "0.4"
-
 xcap = "0.0.13"
-
-egui = "0.28.1"
-eframe = "0.28.1"
+egui = "0.29.1"
+eframe = "0.29.1"
 image = "0.25.2"
