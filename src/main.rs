@@ -6,21 +6,17 @@ use eframe::{App, Frame, HardwareAcceleration};
 use egui::load::SizedTexture;
 use egui::{Color32, ViewportBuilder, Visuals};
 use egui::{Image, TextureOptions, Vec2};
-use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::{Arc, Mutex, RwLock};
-use std::{thread};
+use std::sync::{Arc, RwLock};
+use std::{mem};
 use std::time::{Duration, Instant};
-use image::RgbaImage;
 use xcap::Monitor;
 
-const FRAME_TRANSFER_QNT: usize = 20;
-const FRAMERATE: usize = 60;
+const FRAMERATE: usize = 1;
 const FRAMEPERIOD: f64 = 1.0 / (FRAMERATE as f64);
 const WAIT_FRAME: Duration = Duration::from_micros((FRAMEPERIOD * 1_000_000.0) as u64);
 const WINDOW_NAME: &str = "Screen Caster";
 const SIDE_PANEL_PERC_WIDTH: f32 = 0.25;
-const CHECK_STATE_DELAY: usize = FRAMERATE / 2;
 
 fn main() -> Result<(), eframe::Error> {
     //configure the native window options
@@ -71,108 +67,40 @@ fn main() -> Result<(), eframe::Error> {
         dithering: false,
     };
 
-    //state of the application:
-    // is it recording or not ?
-    let state = Arc::new(RwLock::new(false));
-    let state_cpy = state.clone();
-
-    //buffer containing screenshots yet to be displayed
-    let buf = Arc::new(Mutex::new(VecDeque::new()));
-    let buf_cpy = buf.clone();
-
-    //thread that capture the screen and saves it in buf
-    thread::spawn(move || {
-
-        let mut local_state = *state.read().unwrap();
-        let mut count: usize = 0;
-
-        let mut monitor: Option<Monitor> = None;
-        let mut local_buf = VecDeque::new();
-        let mut timer: Instant = Instant::now();
-
-        loop {
-            match local_state {
-                // Recording paused
-                false => {
-                    if monitor.is_some() {
-                        monitor = None;
-                        thread::sleep(WAIT_FRAME);
-                    }
-                }
-                // Recording screen
-                true => {
-                    if monitor.is_none() {
-                        monitor = match primary_monitor() {
-                            Ok(m) => {
-                                Some(m)
-                            }
-                            Err(e) => {
-                                local_state = false;
-                                eprintln!("No primary monitor found: {}", e);
-                                None
-                            }
-                        };
-                        timer = Instant::now();
-                    } else if timer.elapsed() >= WAIT_FRAME {
-                        match capture(monitor.as_ref().unwrap()) {
-                            Ok(image) => {
-                                timer = Instant::now();
-                                local_buf.push_back(image);
-                            }
-                            Err(e) => {
-                                eprintln!("Cannot capture monitor: {}", e);
-                            }
-                        }
-                    }
-
-                    // Move frame from local buffer to multi-thread buffer
-                    if local_buf.len() > FRAME_TRANSFER_QNT {
-                        buf.lock().unwrap().append(&mut local_buf);
-                    }
-                }
-            };
-
-            count += 1;
-            if count == CHECK_STATE_DELAY {
-                count = 0;
-                local_state = *state.read().unwrap();
-            }
-        }
-    });
-
     // Run the app
     eframe::run_native(
         "Screen Caster App",    // Window title
         options,
         Box::new(|_cc| {
-            Ok(Box::new(MyApp::new(buf_cpy, state_cpy)))
+            Ok(Box::new(MyApp::new(primary_monitor().unwrap())))
         }),
     )
 }
 
 struct MyApp {
     texture: Option<TextureHandle>, // To store the image texture
-    image_buffer: Arc<Mutex<VecDeque<RgbaImage>>>,
     timer: Instant,
     streaming: Arc<RwLock<bool>>,
-    local_vec: VecDeque<RgbaImage>,
+    monitor: Monitor,
+    next_frame: Option<ColorImage>,
 }
 
 impl MyApp {
-    fn new(buf: Arc<Mutex<VecDeque<RgbaImage>>>, state: Arc<RwLock<bool>>) -> Self {
+    fn new(monitor: Monitor) -> Self {
         MyApp {
             texture: None,
-            image_buffer: buf,
             timer: Instant::now(),
-            streaming: state,
-            local_vec: VecDeque::new(),
+            streaming: Arc::new(RwLock::new(false)),
+            monitor,
+            next_frame: None,
+
         }
     }
 }
 
 impl App for MyApp {
+
     //application main loop
-    // updated every WAIT_FRAME microseconds
     fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
 
         ctx.set_visuals(Visuals::dark());
@@ -194,19 +122,15 @@ impl App for MyApp {
         }
 
         //every 1/FRAMERATE secs a new frame is taken from buffer and used as texture
-        if stream_state != false
+        if stream_state == true
             && self.timer.elapsed() >= WAIT_FRAME
         {
-            match self.local_vec.pop_front() {
-                None => {
-                    eprintln!("frame unavailable");
-                    self.timer = Instant::now();
-                }
-                Some(image) => {
-                    self.timer = Instant::now();
-                    self.texture = Some(ctx.load_texture("image_texture",
-                                                         ColorImage::from_rgba_premultiplied([image.width() as usize, image.height() as usize], image.as_raw()),
-                                                         TextureOptions::default()));
+            let mut img = None;
+            mem::swap(&mut self.next_frame, &mut img);
+            match img {
+                None => {}
+                Some(color_img) => {
+                    self.texture = Some(ctx.load_texture("image_texture", color_img, TextureOptions::LINEAR));
                 }
             }
         }
@@ -229,10 +153,6 @@ impl App for MyApp {
                             *(self.streaming.write().unwrap()) = true;
                         }
                     });
-
-                if self.local_vec.is_empty() {
-                    self.local_vec.clear();
-                }
             }
 
             true => {
@@ -264,95 +184,21 @@ impl App for MyApp {
             ))
         });
 
-
-        //transfer frames from global buffer to the local one
-        if self.local_vec.len() > 0 {
-            match self.image_buffer.try_lock() {
-                Ok(mut l) => {
-                    self.local_vec.append(&mut l);
-                }
-                Err(_) => {}
+        match capture(&self.monitor) {
+            Ok(img) => {
+                self.next_frame = Some(ColorImage::from_rgba_premultiplied([img.width() as usize, img.height() as usize], img.as_raw()))
             }
-        }
-        else {
-            self.local_vec.append(&mut self.image_buffer.lock().unwrap());
+            Err(_) => {}
         }
 
 
-        ctx.request_repaint_after(WAIT_FRAME);
+        ctx.request_repaint_after(
+            if WAIT_FRAME > self.timer.elapsed() {
+                WAIT_FRAME - self.timer.elapsed()
+            }
+            else {
+                Duration::from_secs(0)
+            }
+        );
     }
 }
-
-
-
-
-
-
-/*
-                State::Window(n) => {
-                    match window {
-                        None => {
-                            thread::sleep(Duration::from_millis(100));
-                            window = get_window(n.as_str());
-                            thread::sleep(Duration::from_millis(100));
-                        }
-                        Some(ref w) => {
-                            println!("{}", w.title());
-                            match capture_window(w) {
-                                Ok(image) => { buf.produce(image); }
-                                Err(e) => { eprintln!("Cannot capture window: {}", e); }
-                            }
-                        }
-                    }
-                },
-
-                State::ChooseWindow => {
-                }
-
- */
-
-/*
-            State::Window(ref n) => {
-                println!("entered in window state with {}", n);
-                egui::SidePanel::left(format!("STREAMING {}", n.to_uppercase()))
-                    .exact_width(window_size.width() * SIDE_PANEL_PERC_WIDTH)
-                    .resizable(false)
-                    .show(ctx, |ui| {
-                        ui. add_space(5.0);
-                        ui.heading(format!("STREAMING {}", n.to_uppercase()));
-                        ui. add_space(10.0);
-                        let visual = ui.visuals_mut();
-                        visual.widgets.active.weak_bg_fill = Color32::RED;
-                        if ui.add(egui::Button::new("Stop")).clicked() {
-                            *(self.stream.write().unwrap()) = State::None;
-                        }
-                    });
-            }
-
-            State::ChooseWindow => {
-                let windows_list = windows_list();
-                egui::SidePanel::left("CHOOSE WINDOW TO STREAM")
-                    .exact_width(window_size.width() * SIDE_PANEL_PERC_WIDTH)
-                    .resizable(false)
-                    .show(ctx, |ui| {
-                        ui. add_space(5.0);
-                        ui.heading("CHOOSE WINDOW TO STREAM");
-                        ui. add_space(10.0);
-                        let visual = ui.visuals_mut();
-                        visual.widgets.active.weak_bg_fill = Color32::LIGHT_GREEN;
-                        for w in windows_list {
-                            if w.len() == 0 { continue }
-                            if ui.add(egui::Button::new(w.clone())).clicked() {
-                                *(self.stream.write().unwrap()) = State::Window(w.clone());
-                            };
-                            ui.add_space(10.0);
-                        }
-                        let visual = ui.visuals_mut();
-                        visual.widgets.active.weak_bg_fill = Color32::RED;
-                        if ui.add(egui::Button::new("Back")).clicked() {
-                            *(self.stream.write().unwrap()) = State::None;
-                        };
-                    });
-            }
-
- */
