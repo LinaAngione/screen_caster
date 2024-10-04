@@ -82,14 +82,12 @@ fn main() -> Result<(), eframe::Error> {
 
     //thread that capture the screen and saves it in buf
     thread::spawn(move || {
-        // Variables to reduce blocking operations:
+
         let mut local_state = *state.read().unwrap();
         let mut count: usize = 0;
 
         let mut monitor: Option<Monitor> = None;
         let mut local_buf = VecDeque::new();
-        let thread_start_time = Instant::now(); // Capture thread start time
-
         let mut timer: Instant = Instant::now();
 
         loop {
@@ -201,7 +199,7 @@ impl App for MyApp {
         {
             match self.local_vec.pop_front() {
                 None => {
-                    //eprintln!("frame unavailable");
+                    eprintln!("frame unavailable");
                     self.timer = Instant::now();
                 }
                 Some(image) => {
@@ -268,12 +266,18 @@ impl App for MyApp {
 
 
         //transfer frames from global buffer to the local one
-        match self.image_buffer.try_lock() {
-            Ok(mut l) => {
-                self.local_vec.append(&mut l);
+        if self.local_vec.len() > 0 {
+            match self.image_buffer.try_lock() {
+                Ok(mut l) => {
+                    self.local_vec.append(&mut l);
+                }
+                Err(_) => {}
             }
-            Err(_) => {}
         }
+        else {
+            self.local_vec.append(&mut self.image_buffer.lock().unwrap());
+        }
+
 
         ctx.request_repaint_after(WAIT_FRAME);
     }
