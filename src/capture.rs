@@ -1,12 +1,12 @@
 #![allow(dead_code)]
 pub mod capture {
 
-    use egui::{pos2};
+    use egui::{pos2, ColorImage};
     use xcap::image::{RgbaImage};
     use xcap::{Window, XCapError};
     use xcap::Monitor;
 
-    pub fn primary_monitor() -> Result<Monitor, XCapError>{
+    pub fn primary_monitor() -> Result<Monitor, XCapError> {
         match Monitor::all() {
             Ok(ms) => {
                 for m in ms {
@@ -19,6 +19,15 @@ pub mod capture {
             Err(e) => {
                 Err(e)
             }
+        }
+    }
+
+    pub fn get_monitors() -> Vec<Monitor> {
+        if let Ok(m) = Monitor::all() {
+            m
+        }
+        else {
+            Vec::new()
         }
     }
 
@@ -100,6 +109,16 @@ pub mod capture {
         }
 
         cropped_img
+    }
+
+    pub fn image_from_path(path: &str) -> Option<ColorImage>{
+        if let Ok(image) = image::open(path) {
+            let size = [image.width() as usize, image.height() as usize];
+            let image_buffer = image.to_rgba8(); // Convert to RGBA8 format
+            let pixels = image_buffer.as_flat_samples(); // Flatten the pixel data
+            return Some(ColorImage::from_rgba_unmultiplied(size, pixels.as_slice()))
+        }
+        None
     }
 
 }

@@ -1,29 +1,37 @@
 mod capture;
+mod ui;
 
-use crate::capture::capture::{capture, primary_monitor};
+use crate::capture::capture::{capture, image_from_path, primary_monitor};
 use eframe::egui::{self, ColorImage, TextureHandle};
 use eframe::{App, Frame, HardwareAcceleration};
-use egui::load::SizedTexture;
-use egui::{Color32, ViewportBuilder, Visuals};
-use egui::{Image, TextureOptions, Vec2};
-use std::path::Path;
-use std::sync::{Arc, RwLock};
-use std::{mem};
+use egui::{Pos2, ViewportBuilder, Visuals};
+use egui::{TextureOptions, Vec2};
+use std::cmp::PartialEq;
 use std::time::{Duration, Instant};
 use xcap::Monitor;
+use crate::State::{MainMenu, Sending};
+use crate::ui::ui::*;
 
-const FRAMERATE: usize = 1;
+const FRAMERATE: usize = 60;
 const FRAMEPERIOD: f64 = 1.0 / (FRAMERATE as f64);
 const WAIT_FRAME: Duration = Duration::from_micros((FRAMEPERIOD * 1_000_000.0) as u64);
 const WINDOW_NAME: &str = "Screen Caster";
-const SIDE_PANEL_PERC_WIDTH: f32 = 0.25;
+
+#[derive(PartialEq, PartialOrd, Debug)]
+enum State
+{
+    MainMenu,
+    MonitorSelection,
+    Sending,
+    SizeSelection,
+}
 
 fn main() -> Result<(), eframe::Error> {
     //configure the native window options
     let vpb = ViewportBuilder {
         title: Some(WINDOW_NAME.to_string()),
         app_id: Some("Window id".to_string()),
-        position: None,
+        position: Some(Pos2::new(3000.0,400.0)),
         inner_size: None,
         min_inner_size: Some(Vec2::new(450.0, 200.0)),
         max_inner_size: None,
@@ -80,118 +88,68 @@ fn main() -> Result<(), eframe::Error> {
 struct MyApp {
     texture: Option<TextureHandle>, // To store the image texture
     timer: Instant,
-    streaming: Arc<RwLock<bool>>,
+    state: State,
     monitor: Monitor,
-    next_frame: Option<ColorImage>,
+    default: Option<ColorImage>,
 }
 
 impl MyApp {
     fn new(monitor: Monitor) -> Self {
+        let default =  image_from_path("assets/no_signal.jpg");
         MyApp {
             texture: None,
             timer: Instant::now(),
-            streaming: Arc::new(RwLock::new(false)),
+            state: MainMenu,
             monitor,
-            next_frame: None,
-
+            default,
         }
     }
 }
+
 
 impl App for MyApp {
 
     //application main loop
     fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
 
+        //set theme for the window
+        //should be set outside the update function, but it does not work :)
         ctx.set_visuals(Visuals::dark());
 
-        //read once at the start to reduce blocking op
-        let stream_state = self.streaming.read().unwrap().clone();
-
         //load default image
-        if stream_state == false && self.texture == None {
-            let image_path = Path::new("assets/no_signal.jpg");
-            // load the image using the `image` crate
-            if let Ok(image) = image::open(image_path) {
-                let size = [image.width() as usize, image.height() as usize];
-                let image_buffer = image.to_rgba8(); // Convert to RGBA8 format
-                let pixels = image_buffer.as_flat_samples(); // Flatten the pixel data
-                let color_image = ColorImage::from_rgba_unmultiplied(size, pixels.as_slice());
-                self.texture = Some(ctx.load_texture("image_texture", color_image, TextureOptions::LINEAR));
+        if self.state == MainMenu {
+            self.texture = Some(ctx.load_texture("image_texture", self.default.as_ref().unwrap().clone(), TextureOptions::LINEAR));
+        }
+
+        //ui render based on the app state
+        match self.state {
+            MainMenu => {
+                main_menu_ui(ctx, self);
+            }
+            Sending => {
+                sender_ui(ctx, self);
+            }
+            State::MonitorSelection => {
+                monitor_selection_ui(ctx, self);
+            }
+            State::SizeSelection => {
+
             }
         }
 
-        //every 1/FRAMERATE secs a new frame is taken from buffer and used as texture
-        if stream_state == true
+        //capture new frame and set it as a texture
+        if self.state == Sending
             && self.timer.elapsed() >= WAIT_FRAME
         {
-            let mut img = None;
-            mem::swap(&mut self.next_frame, &mut img);
-            match img {
-                None => {}
-                Some(color_img) => {
-                    self.texture = Some(ctx.load_texture("image_texture", color_img, TextureOptions::LINEAR));
-                }
+            if  let Ok(img) = capture(&self.monitor) {
+                let color_img = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+                self.texture = Some(ctx.load_texture("image_texture", color_img, TextureOptions::LINEAR));
+                //reset timer that control framerate
+                self.timer = Instant::now();
             }
         }
 
-        //used for UI scaling operations
-        let window_size = ctx.input(|i: &egui::InputState| i.screen_rect());
-
-        match stream_state {
-            false => {
-                egui::SidePanel::left("STREAM CONTROL")
-                    .exact_width(window_size.width() * SIDE_PANEL_PERC_WIDTH)
-                    .resizable(false)
-                    .show(ctx, |ui| {
-                        ui.add_space(5.0);
-                        ui.heading("STREAM CONTROL");
-                        ui.add_space(10.0);
-                        let visual = ui.visuals_mut();
-                        visual.widgets.active.weak_bg_fill = Color32::LIGHT_GREEN;
-                        if ui.add(egui::Button::new("Stream screen")).clicked() {
-                            *(self.streaming.write().unwrap()) = true;
-                        }
-                    });
-            }
-
-            true => {
-                egui::SidePanel::left("STREAMING PRIMARY MONITOR")
-                    .exact_width(window_size.width() * SIDE_PANEL_PERC_WIDTH)
-                    .resizable(false)
-                    .show(ctx, |ui| {
-                        ui.add_space(5.0);
-                        ui.heading("STREAMING PRIMARY MONITOR");
-                        ui.add_space(10.0);
-                        let visual = ui.visuals_mut();
-                        visual.widgets.active.weak_bg_fill = Color32::RED;
-                        if ui.add(egui::Button::new("Stop")).clicked() {
-                            *(self.streaming.write().unwrap()) = false;
-                        }
-                    });
-            }
-        }
-
-        // Display the image in the UI
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let tex_size = (self.texture.as_ref().unwrap().size()[0] as f32, self.texture.as_ref().unwrap().size()[1] as f32);
-            let monitor_size = ctx.input(|i: &egui::InputState| i.viewport().clone()).monitor_size.unwrap().clone();
-            let resize_factor = (window_size.width() / monitor_size[0]).min(window_size.height() / monitor_size[1]) * 0.6;
-            ui.add_sized(ui.available_size(), Image::from_texture(
-                SizedTexture::new(self.texture.as_ref().unwrap().id(),
-                                  (tex_size.0 * resize_factor,
-                                   tex_size.1 * resize_factor))
-            ))
-        });
-
-        match capture(&self.monitor) {
-            Ok(img) => {
-                self.next_frame = Some(ColorImage::from_rgba_premultiplied([img.width() as usize, img.height() as usize], img.as_raw()))
-            }
-            Err(_) => {}
-        }
-
-
+        //this is used to call update only when a new  frame is needed
         ctx.request_repaint_after(
             if WAIT_FRAME > self.timer.elapsed() {
                 WAIT_FRAME - self.timer.elapsed()
@@ -200,5 +158,6 @@ impl App for MyApp {
                 Duration::from_secs(0)
             }
         );
+
     }
 }
