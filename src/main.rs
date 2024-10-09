@@ -1,15 +1,16 @@
 mod capture;
 mod ui;
 
-use crate::capture::capture::{capture, image_from_path, primary_monitor};
+use crate::capture::capture::{capture, crop_color_image, get_monitors, image_from_path, primary_monitor};
 use eframe::egui::{self, ColorImage, TextureHandle};
 use eframe::{App, Frame, HardwareAcceleration};
-use egui::{Pos2, ViewportBuilder, Visuals};
+use egui::{Rect, ViewportBuilder, Visuals};
 use egui::{TextureOptions, Vec2};
 use std::cmp::PartialEq;
 use std::time::{Duration, Instant};
+use eframe::emath::Pos2;
 use xcap::Monitor;
-use crate::State::{MainMenu, Sending};
+use crate::State::{MainMenu, MonitorSelection, PortionSelection, Sending};
 use crate::ui::ui::*;
 
 const FRAMERATE: usize = 60;
@@ -23,7 +24,23 @@ enum State
     MainMenu,
     MonitorSelection,
     Sending,
-    SizeSelection,
+    PortionSelection,
+}
+
+struct MouseDrag {
+    start_pos: Pos2,
+    end_pos: Pos2,
+    pressed: bool,
+}
+
+impl Default for MouseDrag {
+    fn default() -> Self {
+        MouseDrag {
+            start_pos: Pos2::default(),
+            end_pos: Pos2::default(),
+            pressed: false,
+        }
+    }
 }
 
 fn main() -> Result<(), eframe::Error> {
@@ -31,7 +48,7 @@ fn main() -> Result<(), eframe::Error> {
     let vpb = ViewportBuilder {
         title: Some(WINDOW_NAME.to_string()),
         app_id: Some("Window id".to_string()),
-        position: Some(Pos2::new(3000.0,400.0)),
+        position: None,
         inner_size: None,
         min_inner_size: Some(Vec2::new(450.0, 200.0)),
         max_inner_size: None,
@@ -91,6 +108,9 @@ struct MyApp {
     state: State,
     monitor: Monitor,
     default: Option<ColorImage>,
+    drag: MouseDrag,
+    monitor_preview: Option<Vec<ColorImage>>,
+    crop: Option<Rect>,
 }
 
 impl MyApp {
@@ -99,9 +119,12 @@ impl MyApp {
         MyApp {
             texture: None,
             timer: Instant::now(),
-            state: MainMenu,
+            state: Sending,
             monitor,
             default,
+            drag: MouseDrag::default(),
+            monitor_preview: None,
+            crop: None,
         }
     }
 }
@@ -113,12 +136,16 @@ impl App for MyApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
 
         //set theme for the window
-        //should be set outside the update function, but it does not work :)
+        //should be set outside the update function, but it does not work there :)
         ctx.set_visuals(Visuals::dark());
 
-        //load default image
+        //load main menu image
         if self.state == MainMenu {
             self.texture = Some(ctx.load_texture("image_texture", self.default.as_ref().unwrap().clone(), TextureOptions::LINEAR));
+        }
+
+        if self.state != MonitorSelection {
+            self.monitor_preview = None;
         }
 
         //ui render based on the app state
@@ -129,20 +156,40 @@ impl App for MyApp {
             Sending => {
                 sender_ui(ctx, self);
             }
-            State::MonitorSelection => {
-                monitor_selection_ui(ctx, self);
+            MonitorSelection => {
+                let mut screenshots;
+                match &self.monitor_preview {
+                    None => {
+                        screenshots = Vec::new();
+                        for m in get_monitors() {
+                            if let Ok(preview) = capture(&m) {
+                                screenshots.push(ColorImage::from_rgba_unmultiplied(
+                                    [preview.width() as usize, preview.height() as usize], preview.as_raw()));
+                            }
+                        }
+                        self.monitor_preview = Some(screenshots.clone());
+                    }
+                    Some(v) => {
+                         screenshots = v.clone();
+                    }
+                }
+                monitor_selection_ui(ctx, self, screenshots);
             }
-            State::SizeSelection => {
-
+            PortionSelection => {
+                portion_selection_ui(ctx, self);
             }
         }
 
         //capture new frame and set it as a texture
+        //after page render to avoid slowing it down
         if self.state == Sending
             && self.timer.elapsed() >= WAIT_FRAME
         {
             if  let Ok(img) = capture(&self.monitor) {
-                let color_img = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+                let mut color_img = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+                if let Some(rect) = self.crop {
+                    color_img = crop_color_image(&color_img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
+                }
                 self.texture = Some(ctx.load_texture("image_texture", color_img, TextureOptions::LINEAR));
                 //reset timer that control framerate
                 self.timer = Instant::now();
@@ -150,9 +197,10 @@ impl App for MyApp {
         }
 
         //this is used to call update only when a new  frame is needed
+        let t = self.timer.elapsed();
         ctx.request_repaint_after(
-            if WAIT_FRAME > self.timer.elapsed() {
-                WAIT_FRAME - self.timer.elapsed()
+            if WAIT_FRAME > t {
+                WAIT_FRAME - t
             }
             else {
                 Duration::from_secs(0)

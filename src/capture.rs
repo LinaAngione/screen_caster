@@ -92,24 +92,28 @@ pub mod capture {
 
     }
 
-    pub fn crop_rgba_image(img: &RgbaImage, x: u32, y: u32, width: u32, height: u32) -> RgbaImage {
+    pub fn crop_color_image(img: &ColorImage, x: u32, y: u32, width: u32, height: u32) -> ColorImage {
 
-        let mut cropped_img = RgbaImage::new(width, height);
+        let mut cropped_pixels = Vec::with_capacity((width * height) as usize);
 
         for j in 0..height {
             for i in 0..width {
                 let orig_x = x + i;
                 let orig_y = y + j;
 
-                if orig_x < img.width() && orig_y < img.height() {
-                    let pixel = img.get_pixel(orig_x, orig_y);
-                    cropped_img.put_pixel(i, j, *pixel);
-                }
+                let pixel_index = (orig_y * img.width() as u32 + orig_x) as usize;
+                let pixel_slice = img.pixels[pixel_index];
+                cropped_pixels.push(pixel_slice);
             }
         }
 
-        cropped_img
+
+        ColorImage {
+            size: [width as usize, height as usize],
+            pixels: cropped_pixels,
+        }
     }
+
 
     pub fn image_from_path(path: &str) -> Option<ColorImage>{
         if let Ok(image) = image::open(path) {
