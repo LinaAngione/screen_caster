@@ -1,8 +1,8 @@
 pub mod ui {
     use eframe::epaint::textures::TextureOptions;
-    use egui::{Color32, ColorImage, Context, Image, ImageButton, Pos2, Rect};
+    use egui::{Color32, ColorImage, Context, Image, ImageButton, Pos2, Rect, Rounding, Stroke};
     use egui::load::SizedTexture;
-    use crate::{MyApp, State};
+    use crate::{MouseDrag, MyApp, State};
     use crate::capture::capture::{get_monitors};
     use crate::State::Sending;
 
@@ -49,6 +49,7 @@ pub mod ui {
                 ui.add_space(8.0);
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
                 if ui.add(egui::Button::new("RESIZE")).clicked() {
+                    app.drag = MouseDrag::default();
                     app.state = State::PortionSelection;
                 }
                 ui.add_space(8.0);
@@ -83,6 +84,7 @@ pub mod ui {
                     let scale = scale_x.min(scale_y);
                     let scaled_size = (tex_size_f32.0 * scale, tex_size_f32.1 * scale);
 
+
                     ui.add_sized(scaled_size, Image::from_texture(
                         SizedTexture::new(texture.id(), scaled_size)));
                 }
@@ -108,7 +110,6 @@ pub mod ui {
                 ui.add_space(8.0);
                 let visual = ui.visuals_mut();
                 visual.widgets.active.weak_bg_fill = Color32::RED;
-                ui.add_space(8.0);
                 if ui.add(egui::Button::new("MAIN MENU")).clicked() {
                     app.state = State::MainMenu;
                 }
@@ -152,48 +153,88 @@ pub mod ui {
                     let scale = scale_x.min(scale_y);
                     let scaled_size = (tex_size_f32.0 * scale, tex_size_f32.1 * scale);
 
+                    let mut sx1 = 0.0;
+                    let mut sx2 = 0.0;
+                    let mut sy1 = 0.0;
+                    let mut sy2 = 0.0;
+                    let mut square_renderable = false;
                     ctx.input(|i| {
 
                         if i.pointer.button_pressed(egui::PointerButton::Primary) {
                             app.drag.pressed = true;
                             app.drag.start_pos = i.pointer.press_origin().unwrap();
                         }
-                        if app.drag.pressed == true
-                            && i.pointer.button_released(egui::PointerButton::Primary) {
-                            app.drag.end_pos = i.pointer.latest_pos().unwrap();
+                        if app.drag.pressed == true {
 
-                            //to fix "non-normal" drag
-                            if app.drag.start_pos.x > app.drag.end_pos.x {
-                                std::mem::swap(&mut app.drag.start_pos.x, &mut  app.drag.end_pos.x);
+                            //square highlighter of crop area handling
+                            if let Some(s) = i.pointer.press_origin() {
+                                if let Some(f) = i.pointer.latest_pos() {
+                                    square_renderable = true;
+                                    sx1 = s.x;
+                                    sy1 = s.y;
+                                    sx2 = f.x;
+                                    sy2 = f.y;
+                                }
                             }
 
-                            if  app.drag.start_pos.y >  app.drag.end_pos.y {
-                                std::mem::swap(&mut app.drag.start_pos.y, &mut  app.drag.end_pos.y);
+                            if i.pointer.button_released(egui::PointerButton::Primary) {
+                                app.drag.end_pos = i.pointer.latest_pos().unwrap_or(app.drag.end_pos);
+
+                                //map x,y from mouse coord. system to image c.s.
+                                let x_margin = ui.style().spacing.item_spacing.x * 1.0;
+                                let y_margin = ui.style().spacing.item_spacing.y * 3.0;
+
+                                let scale_correction = ((available[0] - scaled_size.0) / 2.0, (available[1] - scaled_size.1) / 2.0);
+
+                                let mut x1 = (app.drag.start_pos.x - x_margin - scale_correction.0) / scale;
+                                let mut y1 = (app.drag.start_pos.y - y_margin - scale_correction.1) / scale;
+                                let mut x2 = (app.drag.end_pos.x - x_margin - scale_correction.0) / scale;
+                                let mut y2 = (app.drag.end_pos.y - y_margin - scale_correction.1) / scale;
+
+
+                                // Ensure (x1, y1) is the top-left and (x2, y2) is the bottom-right
+                                if x1 > x2 {
+                                    std::mem::swap(&mut x1, &mut x2);
+                                }
+
+                                if y1 > y2 {
+                                    std::mem::swap(&mut y1, &mut y2);
+                                }
+
+                                //over/under size crop correction
+                                if x1 < 0.0 { x1 = 0.0 };
+                                if y1 < 0.0 { y1 = 0.0 };
+                                if x2 > tex_size_f32.0 { x2 = tex_size_f32.0 };
+                                if y2 > tex_size_f32.1 { y2 = tex_size_f32.1 };
+
+                                //to handle crop too small
+                                if x2 - x1 > 5.0 && y2 - y1 > 5.0 {
+                                    app.crop = Some(Rect::from_min_max(Pos2::new(x1, y1), Pos2::new(x2, y2)));
+                                }
+                                app.state = Sending;
                             }
-
-                            //map x,y from mouse coord. system to image c.s.
-                            let x_margin = ui.style().spacing.item_spacing.x * 3.0;
-                            let y_margin = ui.style().spacing.item_spacing.y * 3.0;
-
-                            let scale_correction = ((available[0] - scaled_size.0) / 2.0, (available[1] - scaled_size.1)/2.0);
-
-                            let mut x1 = (app.drag.start_pos.x - x_margin - scale_correction.0) / scale;
-                            let mut y1 = (app.drag.start_pos.y - y_margin - scale_correction.1) / scale;
-                            let mut x2 = (app.drag.end_pos.x   - x_margin - scale_correction.0) / scale;
-                            let mut y2 = (app.drag.end_pos.y   - y_margin - scale_correction.1) / scale;
-
-                            //over/under size crop correction
-                            if x1 < 0.0 {x1 = 0.0};
-                            if y1 < 0.0 {y1 = 0.0};
-                            if x2 > tex_size_f32.0 {x2 = tex_size_f32.0};
-                            if y2 > tex_size_f32.1 {y2 = tex_size_f32.1};
-                            app.crop = Some(Rect::from_min_max(Pos2::new(x1, y1), Pos2::new(x2, y2)));
-                            app.state = Sending;
                         }
                     });
 
                     ui.add_sized(scaled_size, Image::from_texture(
                         SizedTexture::new(texture.id(), scaled_size)));
+
+                    //square highlighter of crop area handling
+                    if app.drag.pressed {
+                        if sx1 > sx2 {
+                            std::mem::swap(&mut sx1, &mut sx2);
+                        }
+                        if sy1 > sy2 {
+                            std::mem::swap(&mut sy1, &mut sy2);
+                        }
+                        if sx2 - sx1 > 8.0 && sy2 - sy1 > 8.0 {
+                            let rect = Rect::from_points(&[Pos2::new(sx1,sy1), Pos2::new(sx2,sy2)]);
+                            ui.put(rect, egui::Button::new("")
+                                .rounding(Rounding::ZERO)
+                                .stroke(Stroke::new(2.0, Color32::DARK_GRAY))
+                                .fill(Color32::from_rgba_unmultiplied(160, 160, 160, 20)));
+                        }
+                    }
                 }
             });
         });
