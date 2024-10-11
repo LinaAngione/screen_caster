@@ -4,13 +4,13 @@ mod ui;
 use crate::capture::capture::{capture, crop_color_image, get_monitors, image_from_path, primary_monitor};
 use eframe::egui::{self, ColorImage, TextureHandle};
 use eframe::{App, Frame, HardwareAcceleration};
-use egui::{Rect, ViewportBuilder, Visuals};
+use egui::{Key, Rect, ViewportBuilder, Visuals};
 use egui::{TextureOptions, Vec2};
 use std::cmp::PartialEq;
 use std::time::{Duration, Instant};
 use eframe::emath::Pos2;
 use xcap::Monitor;
-use crate::State::{MainMenu, MonitorSelection, PortionSelection, Sending};
+use crate::State::{MainMenu, MonitorSelection, PortionSelection, Sending, KeysCustomization};
 use crate::ui::ui::*;
 
 const FRAMERATE: usize = 60;
@@ -25,17 +25,18 @@ enum State
     MonitorSelection,
     Sending,
     PortionSelection,
+    KeysCustomization,
 }
 
-struct MouseDrag {
+struct MouseDragHandler {
     start_pos: Pos2,
     end_pos: Pos2,
     pressed: bool,
 }
 
-impl Default for MouseDrag {
+impl Default for MouseDragHandler {
     fn default() -> Self {
-        MouseDrag {
+        MouseDragHandler {
             start_pos: Pos2::default(),
             end_pos: Pos2::default(),
             pressed: false,
@@ -107,31 +108,40 @@ struct MyApp {
     timer: Instant,
     state: State,
     monitor: Monitor,
-    default: Option<ColorImage>,
-    drag: MouseDrag,
+    main_menu_img: Option<ColorImage>,
+    drag: MouseDragHandler,
     monitor_preview: Option<Vec<ColorImage>>,
     crop: Option<Rect>,
+    keys: Vec<(String, Key, bool)>,
+    changing_keys: Option<(String, Key)>,
 }
 
 impl MyApp {
     fn new(monitor: Monitor) -> Self {
-        let default =  image_from_path("assets/no_signal.jpg");
+
+        let mut keys = Vec::new();
+        keys.push(("PAUSE".to_string(), Key::Space, false));
+        keys.push(("HIDE".to_string(), Key::H, false));
+        keys.push(("TERMINATE".to_string(), Key::Escape, false));
+        let main_menu_img = image_from_path("assets/no_signal.jpg");
+
         MyApp {
             texture: None,
             timer: Instant::now(),
-            state: Sending,
+            state: MainMenu,
             monitor,
-            default,
-            drag: MouseDrag::default(),
+            main_menu_img,
+            drag: MouseDragHandler::default(),
             monitor_preview: None,
             crop: None,
+            keys,
+            changing_keys: None,
         }
     }
 }
 
 
 impl App for MyApp {
-
     //application main loop
     fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
 
@@ -140,12 +150,24 @@ impl App for MyApp {
         ctx.set_visuals(Visuals::dark());
 
         //load main menu image
-        if self.state == MainMenu {
-            self.texture = Some(ctx.load_texture("image_texture", self.default.as_ref().unwrap().clone(), TextureOptions::LINEAR));
+        if self.state == MainMenu
+            || self.keys.iter().find(|(k,_,_)| {k == "HIDE"}).unwrap().2 {
+            self.texture = Some(ctx.load_texture("image_texture", self.main_menu_img.as_ref().unwrap().clone(), TextureOptions::LINEAR));
         }
 
         if self.state != MonitorSelection {
             self.monitor_preview = None;
+        }
+
+        //if terminate key pressed return to main menu
+        if self.keys.iter().find(|(k,_,_)| {k == "TERMINATE"}).unwrap().2 {
+            if self.state == MainMenu {
+                //restore terminate key default value
+                self.keys.iter_mut().find(|(k,_,_)| {k == "TERMINATE"}).unwrap().2 = false;
+            }
+            else {
+                self.state = MainMenu;
+            }
         }
 
         //ui render based on the app state
@@ -170,7 +192,7 @@ impl App for MyApp {
                         self.monitor_preview = Some(screenshots.clone());
                     }
                     Some(v) => {
-                         screenshots = v.clone();
+                        screenshots = v.clone();
                     }
                 }
                 monitor_selection_ui(ctx, self, screenshots);
@@ -178,14 +200,19 @@ impl App for MyApp {
             PortionSelection => {
                 portion_selection_ui(ctx, self);
             }
+            KeysCustomization => {
+                key_customization_ui(ctx, self);
+            }
         }
 
         //capture new frame and set it as a texture
         //after page render to avoid slowing it down
         if self.state == Sending
+            && !self.keys.iter().find(|(k, _, _)| k == "PAUSE").unwrap().2
             && self.timer.elapsed() >= WAIT_FRAME
+            && !self.keys.iter().find(|(k,_,_)| {k == "HIDE"}).unwrap().2
         {
-            if  let Ok(img) = capture(&self.monitor) {
+            if let Ok(img) = capture(&self.monitor) {
                 let mut color_img = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
                 if let Some(rect) = self.crop {
                     color_img = crop_color_image(&color_img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
@@ -201,11 +228,9 @@ impl App for MyApp {
         ctx.request_repaint_after(
             if WAIT_FRAME > t {
                 WAIT_FRAME - t
-            }
-            else {
+            } else {
                 Duration::from_secs(0)
             }
         );
-
     }
 }
