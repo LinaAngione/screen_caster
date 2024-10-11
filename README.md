@@ -5,10 +5,10 @@ grabbing the content of the screen (or a portion of it) and stream it to a set o
 REQUIREMENTS:
 
 1. Platform Support: The utility should be compatible with multiple desktop operating systems, 
-including Windows, macOS, and Linux.
+including Windows, macOS, and Linux. [da testare alla fine]
 
 2. User Interface (UI): The utility should have an intuitive and user-friendly interface that allows 
-users to easily navigate through the application's features. ✔
+users to easily navigate through the application's features. ✔ (eccetto ui per il ricevitore e da rivedere il main menu)
 
 3. Operating mode: At startup, the user will choose whether the application should operate as a 
 caster or as a receiver. In the latter case, the user should be able to specify the address of the 
@@ -18,7 +18,7 @@ caster it should connect to.
 grabbed content to a custom area. ✔
 
 5. Hotkey Support: The utility should support customizable keyboard shortcuts for 
-pausing/resuming the transmission, for blanking the screen and terminating the current session.
+pausing/resuming the transmission, for blanking the screen and terminating the current session. ✔ 
 
 BONUS REQUIREMENTS:
 
