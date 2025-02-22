@@ -7,11 +7,21 @@ use eframe::{App, Frame, HardwareAcceleration};
 use egui::{Key, Rect, ViewportBuilder, Visuals};
 use egui::{TextureOptions, Vec2};
 use std::cmp::PartialEq;
+use std::env;
+use std::ops::DerefMut;
+use std::process::exit;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use eframe::emath::Pos2;
 use xcap::Monitor;
-use crate::State::{MainMenu, MonitorSelection, PortionSelection, Sending, KeysCustomization};
+use crate::State::{MainMenu, MonitorSelection, PortionSelection, Sending, KeysCustomization, Receiving};
 use crate::ui::ui::*;
+
+use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::runtime::Runtime;
+use tokio::sync::Mutex;
+
 
 const FRAMERATE: usize = 60;
 const FRAMEPERIOD: f64 = 1.0 / (FRAMERATE as f64);
@@ -24,6 +34,7 @@ enum State
     MainMenu,
     MonitorSelection,
     Sending,
+    Receiving,
     PortionSelection,
     KeysCustomization,
 }
@@ -45,9 +56,26 @@ impl Default for MouseDragHandler {
 }
 
 fn main() -> Result<(), eframe::Error> {
+
+    let args: Vec<String> = env::args().collect();
+    if args.len() !=  2 {
+        eprintln!("not enough arguments");
+        exit(-1);
+    }
+    let mode: u8 = args[1].parse().unwrap();
+    println!("Mode: {}", mode);
+
+    let name=
+    if mode ==  0 {
+        "server"
+    }
+    else {
+        "client"
+    };
+
     //configure the native window options
     let vpb = ViewportBuilder {
-        title: Some(WINDOW_NAME.to_string()),
+        title: Some(name.to_string()),
         app_id: Some("Window id".to_string()),
         position: None,
         inner_size: None,
@@ -93,14 +121,11 @@ fn main() -> Result<(), eframe::Error> {
         dithering: false,
     };
 
-    // Run the app
-    eframe::run_native(
-        "Screen Caster App",    // Window title
-        options,
-        Box::new(|_cc| {
-            Ok(Box::new(MyApp::new(primary_monitor().unwrap())))
-        }),
-    )
+
+    let rt = Runtime::new().unwrap();
+    let rt_inside = Runtime::new().unwrap();
+    let app = rt.block_on(MyApp::new_async(primary_monitor().unwrap(), mode, rt_inside));
+    eframe::run_native("Screen Caster App", options, Box::new(|_cc| Ok(Box::new(app))))
 }
 
 struct MyApp {
@@ -114,16 +139,32 @@ struct MyApp {
     crop: Option<Rect>,
     keys: Vec<(String, Key, bool)>,
     changing_keys: Option<(String, Key)>,
+    socket: Arc<Mutex<TcpStream>>,
+    runtime: Runtime,
 }
 
 impl MyApp {
-    fn new(monitor: Monitor) -> Self {
-
-        let mut keys = Vec::new();
-        keys.push(("PAUSE".to_string(), Key::Space, false));
-        keys.push(("HIDE".to_string(), Key::H, false));
-        keys.push(("TERMINATE".to_string(), Key::Escape, false));
+    async fn new_async(monitor: Monitor, mode: u8, runtime: Runtime) -> Self {
+        let keys = vec![
+            ("PAUSE".to_string(), Key::Space, false),
+            ("HIDE".to_string(), Key::H, false),
+            ("TERMINATE".to_string(), Key::Escape, false),
+        ];
         let main_menu_img = image_from_path("assets/no_signal.jpg");
+
+        let socket = if mode == 0 {
+            let listener = TcpListener::bind("127.0.0.1:8080")
+                .await
+                .expect("Error binding with listener");
+            println!("Server listening on 127.0.0.1:8080");
+            let (socket, _) = listener.accept().await.expect("Error accepting connection");
+            println!("Client connected!");
+            socket
+        } else {
+            let connection = TcpStream::connect("127.0.0.1:8080").await.expect("Error connecting to socket server");
+            println!("Connected to server!");
+            connection
+        };
 
         MyApp {
             texture: None,
@@ -136,6 +177,8 @@ impl MyApp {
             crop: None,
             keys,
             changing_keys: None,
+            socket: Arc::new(Mutex::new(socket)),
+            runtime,
         }
     }
 }
@@ -143,7 +186,7 @@ impl MyApp {
 
 impl App for MyApp {
     //application main loop
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame){
 
         //set theme for the window
         //should be set outside the update function, but it does not work there :)
@@ -203,24 +246,55 @@ impl App for MyApp {
             KeysCustomization => {
                 key_customization_ui(ctx, self);
             }
+            State::Receiving => {
+                receiver_ui(ctx, self);
+            }
         }
 
         //capture new frame and set it as a texture
         //after page render to avoid slowing it down
-        if self.state == Sending
-            && !self.keys.iter().find(|(k, _, _)| k == "PAUSE").unwrap().2
+        if !self.keys.iter().find(|(k, _, _)| k == "PAUSE").unwrap().2
             && self.timer.elapsed() >= WAIT_FRAME
             && !self.keys.iter().find(|(k,_,_)| {k == "HIDE"}).unwrap().2
         {
-            if let Ok(img) = capture(&self.monitor) {
-                let mut color_img = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
-                if let Some(rect) = self.crop {
-                    color_img = crop_color_image(&color_img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
+            if self.state == Sending {
+                //capture and set screen image
+                if let Ok(img) = capture(&self.monitor) {
+                    let mut color_img = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+                    if let Some(rect) = self.crop {
+                        color_img = crop_color_image(&color_img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
+                    }
+                    self.texture = Some(ctx.load_texture("image_texture", color_img.clone(), TextureOptions::LINEAR));
+                    //reset timer that control framerate
+                    self.timer = Instant::now();
+                    // Spawn an asynchronous task to send the image to the peer.
+                    let arc = self.socket.clone();
+                    self.runtime.spawn(async move {
+                        if let Err(e) = send_image_to_peer(color_img, arc).await {
+                            eprintln!("Error sending image: {}", e);
+                        }
+                    });
                 }
+            }
+            else if self.state == Receiving {
+                let color_img = self.runtime.block_on(async {
+                    let arc = self.socket.clone();
+                    let handle = self.runtime.spawn(async move {
+                        let mut socket = arc.lock().await;
+                        // Read image size first
+                        let width = socket.read_u64().await.expect("Error reading image width");
+                        let height = socket.read_u64().await.expect("Error reading image height");
+                        println!("Receiving image of {} {}", width, height);
+                        let mut buffer = vec![0u8; width as usize * height as usize * 4];
+                        socket.read_exact(&mut buffer).await.expect("Error reading image buffer");
+                        ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &buffer)
+                    });
+                    handle.await.expect("Task panicked")
+                });
                 self.texture = Some(ctx.load_texture("image_texture", color_img, TextureOptions::LINEAR));
-                //reset timer that control framerate
                 self.timer = Instant::now();
             }
+
         }
 
         //this is used to call update only when a new  frame is needed
@@ -234,3 +308,27 @@ impl App for MyApp {
         );
     }
 }
+
+
+async fn send_image_to_peer(img: ColorImage, socket: Arc<Mutex<TcpStream>>) -> Result<(), eframe::Error> {
+    let buffer = img.as_raw();
+    let width = img.width() as u64;
+    let height = img.height() as u64;
+
+    // Send image size first (so the client knows how much to read)
+    let size = buffer.len() as u64;
+    if width * height * 4 != size {
+        panic!("width * height != size");
+    }
+
+    let mut socket = socket.lock().await;
+    socket.write_u64(width).await.unwrap();
+    socket.write_u64(height).await.unwrap();
+
+    // Send image data
+    socket.write_all(&buffer).await.unwrap();
+    println!("Image sent! Size: {} bytes", size);
+
+    Ok(())
+}
+

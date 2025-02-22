@@ -1,3 +1,5 @@
+
+
 pub mod ui {
     use eframe::epaint::textures::TextureOptions;
     use egui::{Button, Color32, ColorImage, Context, Image, ImageButton, Key, Pos2, Rect, Rounding, Stroke};
@@ -25,8 +27,12 @@ pub mod ui {
                 ui.add_space(8.0);
                 let visual = ui.visuals_mut();
                 visual.widgets.active.weak_bg_fill = Color32::LIGHT_GREEN;
-                if ui.add(Button::new("START")).clicked() {
+                if ui.add(Button::new("STREAM")).clicked() {
                     app.state = State::MonitorSelection;
+                };
+                ui.add_space(8.0);
+                if ui.add(Button::new("VIEW")).clicked() {
+                    app.state = State::Receiving;
                 };
                 ui.add_space(8.0);
                 if ui.add(Button::new("CHANGE\nHOTKEYS")).clicked() {
@@ -75,6 +81,50 @@ pub mod ui {
                 if ui.add(Button::new("BACK")).clicked() {
                     app.state = State::MonitorSelection;
                 }
+                ui.add_space(8.0);
+                if ui.add(Button::new("MAIN MENU")).clicked() {
+                    app.state = MainMenu;
+                }
+            });
+
+        video_ui(ctx, app);
+    }
+
+    pub fn receiver_ui(ctx: &Context, app: &mut MyApp) {
+
+        //handle hotkeys
+        ctx.input(|i| {
+            for (_, v, s) in app.keys.iter_mut() {
+                if i.key_pressed(*v) {
+                    *s = !*s;
+                }
+            }
+        });
+
+        egui::TopBottomPanel::top("title")
+            .exact_height(TOP_PANEL_HEIGHT)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.add_space(8.0);
+                ui.heading("VIEW");
+            });
+
+        egui::SidePanel::left("buttons")
+            .exact_width(SIDE_PANEL_WIDTH)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.add_space(8.0);
+                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
+                if ui.add(Button::new("RESIZE")).clicked() {
+                    app.drag = MouseDragHandler::default();
+                    app.state = State::PortionSelection;
+                }
+                ui.add_space(8.0);
+                if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
+                    app.crop = None;
+                }
+                ui.add_space(8.0);
+                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
                 ui.add_space(8.0);
                 if ui.add(Button::new("MAIN MENU")).clicked() {
                     app.state = MainMenu;
