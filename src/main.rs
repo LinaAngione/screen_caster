@@ -1,32 +1,29 @@
 mod capture;
 mod ui;
+mod state_machine;
+mod key_handler;
 
-use crate::capture::capture::{capture, crop_color_image, get_monitors, image_from_path, primary_monitor};
+use crate::capture::capture::{image_from_path, primary_monitor};
 use eframe::egui::{self, ColorImage, TextureHandle};
-use eframe::{App, Frame, HardwareAcceleration};
-use egui::{Key, Rect, ViewportBuilder, Visuals};
-use egui::{TextureOptions, Vec2};
-use std::cmp::PartialEq;
-use std::time::{Duration, Instant};
 use eframe::emath::Pos2;
+use eframe::{App, Frame, HardwareAcceleration};
+use egui::Vec2;
+use egui::{Key, Rect, ViewportBuilder, Visuals};
+use std::env;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use xcap::Monitor;
-use crate::State::{MainMenu, MonitorSelection, PortionSelection, Sending, KeysCustomization};
-use crate::ui::ui::*;
+
+use crate::key_handler::key::KeyHandler;
+use crate::state_machine::state::StateMachine;
+use tokio::net::TcpStream;
+use tokio::runtime::Handle;
+use tokio::sync::Mutex;
 
 const FRAMERATE: usize = 60;
 const FRAMEPERIOD: f64 = 1.0 / (FRAMERATE as f64);
 const WAIT_FRAME: Duration = Duration::from_micros((FRAMEPERIOD * 1_000_000.0) as u64);
-const WINDOW_NAME: &str = "Screen Caster";
-
-#[derive(PartialEq, PartialOrd, Debug)]
-enum State
-{
-    MainMenu,
-    MonitorSelection,
-    Sending,
-    PortionSelection,
-    KeysCustomization,
-}
+//const WINDOW_NAME: &str = "Screen Caster";
 
 struct MouseDragHandler {
     start_pos: Pos2,
@@ -44,10 +41,29 @@ impl Default for MouseDragHandler {
     }
 }
 
-fn main() -> Result<(), eframe::Error> {
+fn main() -> eframe::Result {
+
+    //to delete
+    let args: Vec<String> = env::args().collect();
+    let name =
+    if args.len() !=  2 {
+        "test"
+    }
+    else {
+        let mode: u8 = args[1].parse().unwrap();
+        println!("Mode: {}", mode);
+        if mode ==  0 {
+            "server"
+        }
+        else {
+            "client"
+        }
+    };
+    /////
+
     //configure the native window options
     let vpb = ViewportBuilder {
-        title: Some(WINDOW_NAME.to_string()),
+        title: Some(name.to_string()),
         app_id: Some("Window id".to_string()),
         position: None,
         inner_size: None,
@@ -93,144 +109,72 @@ fn main() -> Result<(), eframe::Error> {
         dithering: false,
     };
 
-    // Run the app
-    eframe::run_native(
-        "Screen Caster App",    // Window title
-        options,
-        Box::new(|_cc| {
-            Ok(Box::new(MyApp::new(primary_monitor().unwrap())))
-        }),
-    )
+    //let rt = Handle::current();
+    let app = MyApp::new(primary_monitor().unwrap());
+    eframe::run_native("Screen Caster App", options, Box::new(|_cc| Ok(Box::new(app))))
+
 }
 
 struct MyApp {
     texture: Option<TextureHandle>, // To store the image texture
     timer: Instant,
-    state: State,
     monitor: Monitor,
     main_menu_img: Option<ColorImage>,
     drag: MouseDragHandler,
-    monitor_preview: Option<Vec<ColorImage>>,
+    monitor_preview: Vec<ColorImage>,
     crop: Option<Rect>,
-    keys: Vec<(String, Key, bool)>,
+    keys: KeyHandler,
     changing_keys: Option<(String, Key)>,
+    socket: Option<Arc<Mutex<TcpStream>>>,
+    //runtime: Handle,
+    state_machine: StateMachine,
 }
 
 impl MyApp {
+
     fn new(monitor: Monitor) -> Self {
 
-        let mut keys = Vec::new();
-        keys.push(("PAUSE".to_string(), Key::Space, false));
-        keys.push(("HIDE".to_string(), Key::H, false));
-        keys.push(("TERMINATE".to_string(), Key::Escape, false));
+        let mut keys = KeyHandler::new();
+        keys.add_key(Key::Space, "PAUSE".to_string(), false);
+        keys.add_key(Key::H, "HIDE".to_string(), false);
+        keys.add_key(Key::Escape, "TERMINATE".to_string(), false);
+
+        //load image for main menu
         let main_menu_img = image_from_path("assets/no_signal.jpg");
 
         MyApp {
             texture: None,
             timer: Instant::now(),
-            state: MainMenu,
             monitor,
             main_menu_img,
             drag: MouseDragHandler::default(),
-            monitor_preview: None,
+            monitor_preview: Vec::new(),
             crop: None,
             keys,
             changing_keys: None,
+            socket: None,
+            //runtime,
+            state_machine: StateMachine::new(),
         }
     }
 }
 
 
 impl App for MyApp {
-    //application main loop
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
 
+    //application main loop
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame){
         //set theme for the window
-        //should be set outside the update function, but it does not work there :)
         ctx.set_visuals(Visuals::dark());
 
-        //load main menu image
-        if self.state == MainMenu
-            || self.keys.iter().find(|(k,_,_)| {k == "HIDE"}).unwrap().2 {
-            self.texture = Some(ctx.load_texture("image_texture", self.main_menu_img.as_ref().unwrap().clone(), TextureOptions::LINEAR));
-        }
+        //run current state routine
+        let mut state_machine = std::mem::replace(&mut self.state_machine, StateMachine::new());
+        state_machine.run(ctx, self);
 
-        if self.state != MonitorSelection {
-            self.monitor_preview = None;
-        }
+        self.state_machine = state_machine;
 
-        //if terminate key pressed return to main menu
-        if self.keys.iter().find(|(k,_,_)| {k == "TERMINATE"}).unwrap().2 {
-            if self.state == MainMenu {
-                //restore terminate key default value
-                self.keys.iter_mut().find(|(k,_,_)| {k == "TERMINATE"}).unwrap().2 = false;
-            }
-            else {
-                self.state = MainMenu;
-            }
-        }
-
-        //ui render based on the app state
-        match self.state {
-            MainMenu => {
-                main_menu_ui(ctx, self);
-            }
-            Sending => {
-                sender_ui(ctx, self);
-            }
-            MonitorSelection => {
-                let mut screenshots;
-                match &self.monitor_preview {
-                    None => {
-                        screenshots = Vec::new();
-                        for m in get_monitors() {
-                            if let Ok(preview) = capture(&m) {
-                                screenshots.push(ColorImage::from_rgba_unmultiplied(
-                                    [preview.width() as usize, preview.height() as usize], preview.as_raw()));
-                            }
-                        }
-                        self.monitor_preview = Some(screenshots.clone());
-                    }
-                    Some(v) => {
-                        screenshots = v.clone();
-                    }
-                }
-                monitor_selection_ui(ctx, self, screenshots);
-            }
-            PortionSelection => {
-                portion_selection_ui(ctx, self);
-            }
-            KeysCustomization => {
-                key_customization_ui(ctx, self);
-            }
-        }
-
-        //capture new frame and set it as a texture
-        //after page render to avoid slowing it down
-        if self.state == Sending
-            && !self.keys.iter().find(|(k, _, _)| k == "PAUSE").unwrap().2
-            && self.timer.elapsed() >= WAIT_FRAME
-            && !self.keys.iter().find(|(k,_,_)| {k == "HIDE"}).unwrap().2
-        {
-            if let Ok(img) = capture(&self.monitor) {
-                let mut color_img = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
-                if let Some(rect) = self.crop {
-                    color_img = crop_color_image(&color_img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
-                }
-                self.texture = Some(ctx.load_texture("image_texture", color_img, TextureOptions::LINEAR));
-                //reset timer that control framerate
-                self.timer = Instant::now();
-            }
-        }
-
-        //this is used to call update only when a new  frame is needed
+        //call update every WAIT_FRAME s
         let t = self.timer.elapsed();
-        ctx.request_repaint_after(
-            if WAIT_FRAME > t {
-                WAIT_FRAME - t
-            } else {
-                Duration::from_secs(0)
-            }
-        );
+        ctx.request_repaint_after(WAIT_FRAME.saturating_sub(t));
     }
 }
