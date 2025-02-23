@@ -1,17 +1,20 @@
 
 
 pub mod ui {
+    use crate::capture::capture::get_monitors;
+    use crate::state_machine::state::State;
+    use crate::state_machine::state::State::*;
+    use crate::{MouseDragHandler, MyApp};
     use eframe::epaint::textures::TextureOptions;
-    use egui::{Button, Color32, ColorImage, Context, Image, ImageButton, Key, Pos2, Rect, Rounding, Stroke};
     use egui::load::SizedTexture;
-    use crate::{MouseDragHandler, MyApp, State};
-    use crate::capture::capture::{get_monitors};
-    use crate::State::{MainMenu, Sending};
+    use egui::{Button, Color32, ColorImage, Context, Image, ImageButton, Pos2, Rect, Rounding, Stroke};
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 85.0;
 
-    pub fn main_menu_ui(ctx: &Context, app: &mut MyApp) {
+    pub fn main_menu_ui(ctx: &Context, app: &mut MyApp) -> State {
+        let mut next_state = MainMenu;
+
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT)
             .resizable(false)
@@ -28,31 +31,27 @@ pub mod ui {
                 let visual = ui.visuals_mut();
                 visual.widgets.active.weak_bg_fill = Color32::LIGHT_GREEN;
                 if ui.add(Button::new("STREAM")).clicked() {
-                    app.state = State::MonitorSelection;
-                };
+                    next_state = SetSocket
+                }
                 ui.add_space(8.0);
                 if ui.add(Button::new("VIEW")).clicked() {
-                    app.state = State::Receiving;
-                };
+                    next_state = SetConnection
+                }
                 ui.add_space(8.0);
                 if ui.add(Button::new("CHANGE\nHOTKEYS")).clicked() {
-                    app.state = State::KeysCustomization;
-                };
+                    next_state = KeysCustomization
+                }
             });
 
         video_ui(ctx, app);
+        next_state
     }
 
-    pub fn sender_ui(ctx: &Context, app: &mut MyApp) {
+    pub fn sender_ui(ctx: &Context, app: &mut MyApp) -> State {
+        let mut next_state = Sending;
 
         //handle hotkeys
-        ctx.input(|i| {
-            for (_, v, s) in app.keys.iter_mut() {
-                if i.key_pressed(*v) {
-                    *s = !*s;
-                }
-            }
-        });
+        app.keys.update_keys_on_press(ctx);
 
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT)
@@ -70,7 +69,7 @@ pub mod ui {
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
                 if ui.add(Button::new("RESIZE")).clicked() {
                     app.drag = MouseDragHandler::default();
-                    app.state = State::PortionSelection;
+                    next_state = PortionSelection;
                 }
                 ui.add_space(8.0);
                 if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
@@ -79,27 +78,23 @@ pub mod ui {
                 ui.add_space(8.0);
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
                 if ui.add(Button::new("BACK")).clicked() {
-                    app.state = State::MonitorSelection;
+                    next_state = MonitorSelection;
                 }
                 ui.add_space(8.0);
                 if ui.add(Button::new("MAIN MENU")).clicked() {
-                    app.state = MainMenu;
+                    next_state = MainMenu;
                 }
             });
 
         video_ui(ctx, app);
+        next_state
     }
 
-    pub fn receiver_ui(ctx: &Context, app: &mut MyApp) {
+    pub fn receiver_ui(ctx: &Context, app: &mut MyApp) -> State {
+        let mut next_state = Receiving;
 
         //handle hotkeys
-        ctx.input(|i| {
-            for (_, v, s) in app.keys.iter_mut() {
-                if i.key_pressed(*v) {
-                    *s = !*s;
-                }
-            }
-        });
+        app.keys.update_keys_on_press(ctx);
 
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT)
@@ -117,7 +112,7 @@ pub mod ui {
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
                 if ui.add(Button::new("RESIZE")).clicked() {
                     app.drag = MouseDragHandler::default();
-                    app.state = State::PortionSelection;
+                    next_state = State::PortionSelection;
                 }
                 ui.add_space(8.0);
                 if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
@@ -127,14 +122,17 @@ pub mod ui {
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
                 ui.add_space(8.0);
                 if ui.add(Button::new("MAIN MENU")).clicked() {
-                    app.state = MainMenu;
+                    next_state = MainMenu;
                 }
             });
 
         video_ui(ctx, app);
+        next_state
     }
 
-    pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>) {
+    pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>) -> State {
+        let mut next_state = MonitorSelection;
+
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT * 2.0)
             .resizable(false)
@@ -153,7 +151,7 @@ pub mod ui {
                 let visual = ui.visuals_mut();
                 visual.widgets.active.weak_bg_fill = Color32::RED;
                 if ui.add(Button::new("MAIN MENU")).clicked() {
-                    app.state = MainMenu;
+                    next_state = MainMenu;
                 }
             });
 
@@ -173,15 +171,18 @@ pub mod ui {
                     let scaled_size = (tex_size_f32.0 * scale / n, tex_size_f32.1 * scale / n);
                     if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked() {
                         app.monitor = get_monitors().into_iter().nth(cnt).unwrap();
-                        app.state = Sending;
+                        next_state = Sending;
                     };
                     cnt += 1;
                 }
             })
         });
+        next_state
     }
 
-    pub fn portion_selection_ui(ctx: &Context, app: &mut MyApp) {
+    pub fn portion_selection_ui(ctx: &Context, app: &mut MyApp) -> State {
+        let mut next_state = PortionSelection;
+
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT * 1.8)
             .resizable(false)
@@ -190,7 +191,7 @@ pub mod ui {
                 ui.horizontal(|ui| {
                     ui.add_space(1.0);
                     if ui.add(Button::new("BACK")).clicked(){
-                        app.state = Sending;
+                        next_state = Sending;
                     };
                     ui.add_space(2.0);
                     ui.heading("RESIZE AREA SHOWN");
@@ -269,7 +270,7 @@ pub mod ui {
                                 if x2 - x1 > 5.0 && y2 - y1 > 5.0 {
                                     app.crop = Some(Rect::from_min_max(Pos2::new(x1, y1), Pos2::new(x2, y2)));
                                 }
-                                app.state = Sending;
+                                next_state = Sending;
                             }
                         }
                     });
@@ -296,9 +297,11 @@ pub mod ui {
                 }
             });
         });
+        next_state
     }
 
-    pub fn key_customization_ui(ctx: &Context, app: &mut MyApp) {
+    pub fn key_customization_ui(ctx: &Context, app: &mut MyApp) -> State{
+        let mut next_state = KeysCustomization;
 
         egui::TopBottomPanel::top("top_panel")
             .exact_height(TOP_PANEL_HEIGHT)
@@ -308,7 +311,7 @@ pub mod ui {
                 ui.horizontal(|ui| {
                     ui.add_space(1.0);
                     if ui.add(Button::new("BACK")).clicked() {
-                        app.state = MainMenu;
+                        next_state = MainMenu;
                     };
                     ui.add_space(2.0);
                     ui.heading("CUSTOMIZE YOUR HOTKEYS");
@@ -319,48 +322,44 @@ pub mod ui {
         egui::CentralPanel::default().show(ctx, |ui| {
             match app.changing_keys.clone() {
                 None => {
-                    app.keys.sort_by(|(k1, _, _), (k2, _, _)| {k1.len().cmp(&k2.len())});
+
+                    //app.keys.iter().sort_by(|(k1, _, _), (k2, _, _)| {k1.len().cmp(&k2.len())});
                     let mut max_width = None;
-                    for (k, v, _) in app.keys.clone() {
+                    for k in app.keys.iter() {
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
-                            let kc = k.clone();
-                            let vc = v.clone();
+                            //let kc = k.clone();
+                            //let vc = v.clone();
                             if ui.add(Button::new("Change")).clicked() {
-                                app.changing_keys = Some((k.clone(), v.clone()));
+                                app.changing_keys = Some((k.name().clone(), k.key().clone()));
                             }
                             ui.add_space(2.0);
                             let w =
                                 if max_width.is_none() {
-                                    max_width = Some(ui.heading(kc).rect.width());
+                                    max_width = Some(ui.heading(k.name().clone()).rect.width());
                                     max_width.unwrap()
                                 }
                                 else {
-                                    ui.heading(kc).rect.width()
+                                    ui.heading(k.name().clone()).rect.width()
                                 };
                             ui.add_space(max_width.unwrap() * 3.0 - w);
-                            ui.heading(format!("{:?}", vc).to_uppercase());
+                            ui.heading(format!("{:?}", k.key()).to_uppercase());
                         });
                     }
                 }
 
-                Some((k, _)) => {
+                Some((name, _)) => {
                     ui.centered_and_justified(|ui| {
                         ui.heading("Press any key...");
                     });
-                    ctx.input(|i| {
-                        for key in Key::ALL {
-                            if i.key_pressed(key.clone()) {
-                                app.keys.iter_mut().find(|(kk,_, _)| {kk == &k}).unwrap().1 = key.clone();
-                                app.changing_keys = None;
-                                break;
-                            }
-                        }
-                    });
+                    if app.keys.change_key(name, ctx) {
+                        app.changing_keys = None;
+                    }
                 }
             }
         });
 
+        next_state
     }
 
 
