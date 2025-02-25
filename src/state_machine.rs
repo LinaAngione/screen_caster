@@ -1,5 +1,4 @@
 pub mod state{
-    use std::process::exit;
     use crate::capture::capture::{capture, crop_color_image, get_monitors};
     use crate::state_machine::state::State::*;
     use crate::{MyApp, FRAMERATE, WAIT_FRAME};
