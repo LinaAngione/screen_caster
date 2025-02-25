@@ -268,7 +268,12 @@ pub mod ui {
                                 if x2 - x1 > 5.0 && y2 - y1 > 5.0 {
                                     app.crop = Some(Rect::from_min_max(Pos2::new(x1, y1), Pos2::new(x2, y2)));
                                 }
-                                next_state = Sending;
+                                if app.state_machine.is_server(){
+                                    next_state = Sending;
+                                }
+                                else {
+                                    next_state = Receiving;
+                                }
                             }
                         }
                     });

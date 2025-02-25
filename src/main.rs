@@ -44,27 +44,9 @@ impl Default for MouseDragHandler {
 
 fn main() -> eframe::Result {
 
-
-    let args: Vec<String> = env::args().collect();
-    let name =
-    if args.len() !=  2 {
-        "test"
-    }
-    else {
-        let mode: u8 = args[1].parse().unwrap();
-        println!("Mode: {}", mode);
-        if mode ==  0 {
-            "server"
-        }
-        else {
-            "client"
-        }
-    };
-    /////
-
     //configure the native window options
     let vpb = ViewportBuilder {
-        title: Some(name.to_string()),
+        title: Some(WINDOW_NAME.to_string()),
         app_id: Some("Window id".to_string()),
         position: None,
         inner_size: None,

@@ -43,6 +43,7 @@ pub mod state{
         rx: Receiver<TcpStream>,
         runtime: Runtime,
         pending_auto_advance: Option<egui::Id>, //to move to next box while inserting ip address
+        is_server: bool,
     }
 
     impl StateMachine {
@@ -60,6 +61,7 @@ pub mod state{
                 rx,
                 runtime,
                 pending_auto_advance: None,
+                is_server: false,
             }
         }
 
@@ -148,6 +150,7 @@ pub mod state{
                 }
 
                 SetSocket => {
+                    self.is_server = true;
                     if self.handle.is_none() {
                         self.handle = Some(self.runtime.spawn(async_establish_connection_server_side(self.tx.clone())));
                     }
@@ -193,6 +196,9 @@ pub mod state{
         }
         pub fn set_pending_auto_advance(&mut self, pending_auto_advance: Option<egui::Id>) {
             self.pending_auto_advance = pending_auto_advance;
+        }
+        pub fn is_server(&self) -> bool {
+            self.is_server
         }
     }
 
