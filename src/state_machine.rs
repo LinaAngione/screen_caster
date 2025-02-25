@@ -15,7 +15,9 @@ pub mod state{
     use tokio::sync::mpsc::{Receiver, Sender};
     use tokio::task::JoinHandle;
     use crate::ui::ui::{key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, write_ip_ui};
-
+    use image::codecs::jpeg::JpegEncoder;
+    use image::{DynamicImage, RgbaImage};
+    use std::io::Cursor;
     const DEFAULT_PORT: u16 = 8080;
 
     #[derive(Ord, PartialOrd, Eq, PartialEq, Clone)]
@@ -217,37 +219,43 @@ pub mod state{
 
     async fn async_send_image_to_peer(img: ColorImage, socket: Arc<Mutex<TcpStream>>) -> Result<(), eframe::Error> {
         let buffer = img.as_raw();
-        let width = img.width() as u64;
-        let height = img.height() as u64;
+        let width = img.width() as u32;
+        let height = img.height() as u32;
 
-        // Send image size first (so the client knows how much to read)
-        let size = buffer.len() as u64;
-        if width * height * 4 != size {
-            panic!("width * height != size");
-        }
+        // Converti ColorImage in RgbaImage
+        let img_rgba = RgbaImage::from_raw(width, height, buffer.to_vec()).unwrap();
+
+        // Comprimi in JPEG
+        let mut jpeg_data = Vec::new();
+        let mut encoder = JpegEncoder::new_with_quality(Cursor::new(&mut jpeg_data), 80);
+        encoder.encode_image(&DynamicImage::ImageRgba8(img_rgba)).unwrap();
+
+        let size = jpeg_data.len() as u64;
 
         let mut socket = socket.lock().await;
-        socket.write_u64(width).await.unwrap();
-        socket.write_u64(height).await.unwrap();
-
-        // Send image data
-        socket.write_all(&buffer).await.unwrap();
+        socket.write_u64(size).await.unwrap();
+        socket.write_all(&jpeg_data).await.unwrap();
         println!("Image sent! Size: {} bytes", size);
 
         Ok(())
     }
 
-    async fn async_get_image_from_remote (arc: Option<Arc<Mutex<TcpStream>>>) -> ColorImage {
+
+
+    async fn async_get_image_from_remote(arc: Option<Arc<Mutex<TcpStream>>>) -> ColorImage {
         let binding = arc.unwrap();
         let mut socket = binding.lock().await;
-        // Read image size first
-        let width = socket.read_u64().await.expect("Error reading image width");
-        let height = socket.read_u64().await.expect("Error reading image height");
-        println!("Receiving image of {} {}", width, height);
-        let mut buffer = vec![0u8; width as usize * height as usize * 4];
-        socket.read_exact(&mut buffer).await.expect("Error reading image buffer");
-        ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &buffer)
+
+        // Ricevi la dimensione dell'immagine compressa
+        let size = socket.read_u64().await.expect("Error reading image size");
+        let mut compressed_data = vec![0u8; size as usize];
+        socket.read_exact(&mut compressed_data).await.expect("Error reading image data");
+
+        // Decomprimi l'immagine JPEG ricevuta
+        let img_rgba = image::load_from_memory(&compressed_data).unwrap().to_rgba8();
+        ColorImage::from_rgba_unmultiplied([img_rgba.width() as usize, img_rgba.height() as usize], &img_rgba.into_raw())
     }
+
 
     fn screenshot_monitors() -> Vec<ColorImage> {
         let mut screenshots = Vec::new();
