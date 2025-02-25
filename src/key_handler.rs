@@ -8,8 +8,6 @@ pub mod key {
         pressed: bool,
     }
 
-
-
     impl AppKey {
         fn new(key: Key, name: String, pressed: bool) -> Self {
             Self { key, name, pressed }

@@ -17,13 +17,12 @@ use xcap::Monitor;
 use crate::key_handler::key::KeyHandler;
 use crate::state_machine::state::StateMachine;
 use tokio::net::TcpStream;
-use tokio::runtime::Handle;
 use tokio::sync::Mutex;
 
 const FRAMERATE: usize = 60;
 const FRAMEPERIOD: f64 = 1.0 / (FRAMERATE as f64);
 const WAIT_FRAME: Duration = Duration::from_micros((FRAMEPERIOD * 1_000_000.0) as u64);
-//const WINDOW_NAME: &str = "Screen Caster";
+const WINDOW_NAME: &str = "Screen Caster";
 
 struct MouseDragHandler {
     start_pos: Pos2,
@@ -109,7 +108,6 @@ fn main() -> eframe::Result {
         dithering: false,
     };
 
-    //let rt = Handle::current();
     let app = MyApp::new(primary_monitor().unwrap());
     eframe::run_native("Screen Caster App", options, Box::new(|_cc| Ok(Box::new(app))))
 
@@ -126,8 +124,10 @@ struct MyApp {
     keys: KeyHandler,
     changing_keys: Option<(String, Key)>,
     socket: Option<Arc<Mutex<TcpStream>>>,
-    //runtime: Handle,
     state_machine: StateMachine,
+    ip: (String,String,String,String),
+    port: u16,
+    port_str: String,
 }
 
 impl MyApp {
@@ -153,9 +153,23 @@ impl MyApp {
             keys,
             changing_keys: None,
             socket: None,
-            //runtime,
             state_machine: StateMachine::new(),
+            ip: (String::default(), String::default(), String::default(), String::default()),
+            port: 0,
+            port_str: String::default(),
         }
+    }
+
+    pub fn formatted_ip(&self) -> String {
+        let mut ip = String::new();
+        ip.push_str(self.ip.0.as_str());
+        ip.push_str(".");
+        ip.push_str(self.ip.1.as_str());
+        ip.push_str(".");
+        ip.push_str(self.ip.2.as_str());
+        ip.push_str(".");
+        ip.push_str(self.ip.3.as_str());
+        ip
     }
 }
 

@@ -1,5 +1,3 @@
-
-
 pub mod ui {
     use crate::capture::capture::get_monitors;
     use crate::state_machine::state::State;
@@ -7,7 +5,7 @@ pub mod ui {
     use crate::{MouseDragHandler, MyApp};
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
-    use egui::{Button, Color32, ColorImage, Context, Image, ImageButton, Pos2, Rect, Rounding, Stroke};
+    use egui::{Button, Color32, ColorImage, Context, Image, ImageButton, Pos2, Rect, Rounding, Stroke, TextBuffer};
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 85.0;
@@ -384,4 +382,192 @@ pub mod ui {
             });
         });
     }
+
+    /// Remove leading zeros from the given IP segment.
+    /// If the segment becomes empty after trimming, return "0".
+    fn remove_leading_zeros(segment: &str) -> String {
+        let trimmed = segment.trim_start_matches('0');
+        if trimmed.is_empty() {
+            "0".to_string()
+        } else {
+            trimmed.to_string()
+        }
+    }
+
+    /// Sanitize the IP segment:
+    /// - Remove non-digit characters.
+    /// - Limit the segment to at most 3 characters.
+    fn sanitize_ip_segment(segment: &mut String) {
+        segment.retain(|c| c.is_ascii_digit());
+        if segment.len() > 3 {
+            segment.truncate(3);
+        }
+    }
+
+    /// Sanitize the port:
+    /// - Remove non-digit characters.
+    fn sanitize_port_segment(segment: &mut String) {
+        segment.retain(|c| c.is_ascii_digit());
+    }
+
+    /// Displays the UI for entering an IP address.
+    /// - Each IP segment accepts up to 3 digits.
+    /// - Non-digit characters are filtered out.
+    /// - When a segment reaches 3 digits, auto-advance is scheduled for the next frame.
+    /// - When "ENTER" is clicked, leading zeros are removed from each segment.
+    pub fn write_ip_ui(ctx: &egui::Context, app: &mut MyApp) -> State {
+        let mut next_state = SetSocket;
+        app.keys.update_keys_on_press(ctx);
+
+        // Top panel with title and subtitle.
+        egui::TopBottomPanel::top("title")
+            .exact_height(TOP_PANEL_HEIGHT + 30.0) // Increased height for two lines.
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.add_space(8.0);
+                ui.heading("IP ADDRESS");
+                ui.add_space(4.0);
+                ui.label("Write the IP address of the computer you want to stream");
+            });
+
+        egui::SidePanel::left("buttons")
+            .exact_width(SIDE_PANEL_WIDTH)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.visuals_mut().widgets.active.weak_bg_fill = egui::Color32::YELLOW;
+                ui.add_space(8.0);
+                ui.visuals_mut().widgets.active.weak_bg_fill = egui::Color32::RED;
+                ui.add_space(8.0);
+                if ui.add(Button::new("MAIN MENU")).clicked() {
+                    next_state = MainMenu;
+                }
+            });
+
+        // Central panel with IP input fields and the ENTER button.
+        egui::CentralPanel::default().show(ctx, |ui| {
+            // Use a vertical layout to place the label above the text boxes and the ENTER button below.
+            ui.vertical_centered(|ui| {
+                ui.add_space(50.0);
+
+                // Label "IP address:" above the text boxes (aligned left).
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                        ui.label("IP ADDRESS:");
+                    });
+                });
+
+                ui.add_space(8.0);
+
+                // Horizontal layout for IP segments.
+                ui.horizontal(|ui| {
+                    let field_width = ui.available_width() / 10.0; // Adjust as needed.
+
+                    // Create persistent IDs for each IP segment.
+                    let ip0_id = ui.make_persistent_id("ip0");
+                    let ip1_id = ui.make_persistent_id("ip1");
+                    let ip2_id = ui.make_persistent_id("ip2");
+                    let ip3_id = ui.make_persistent_id("ip3");
+
+                    // Process first IP segment.
+                    let resp0 = ui.add(
+                        egui::TextEdit::singleline(&mut app.ip.0)
+                            .desired_width(field_width)
+                            .id(ip0_id),
+                    );
+                    sanitize_ip_segment(&mut app.ip.0);
+                    if resp0.changed() && app.ip.0.len() == 3 && ui.memory(|mem| mem.has_focus(ip0_id)) {
+                        if app.state_machine.get_pending_auto_advance().is_none() {
+                            app.state_machine.set_pending_auto_advance(Some(ip1_id));
+                        }
+                    }
+                    ui.label(".");
+
+                    // Process second IP segment.
+                    let resp1 = ui.add(
+                        egui::TextEdit::singleline(&mut app.ip.1)
+                            .desired_width(field_width)
+                            .id(ip1_id),
+                    );
+                    sanitize_ip_segment(&mut app.ip.1);
+                    if resp1.changed() && app.ip.1.len() == 3 && ui.memory(|mem| mem.has_focus(ip1_id)) {
+                        if app.state_machine.get_pending_auto_advance().is_none() {
+                            app.state_machine.set_pending_auto_advance(Some(ip2_id));
+                        }
+                    }
+                    ui.label(".");
+
+                    // Process third IP segment.
+                    let resp2 = ui.add(
+                        egui::TextEdit::singleline(&mut app.ip.2)
+                            .desired_width(field_width)
+                            .id(ip2_id),
+                    );
+                    sanitize_ip_segment(&mut app.ip.2);
+                    if resp2.changed() && app.ip.2.len() == 3 && ui.memory(|mem| mem.has_focus(ip2_id)) {
+                        if app.state_machine.get_pending_auto_advance().is_none() {
+                            app.state_machine.set_pending_auto_advance(Some(ip3_id));
+                        }
+                    }
+                    ui.label(".");
+
+                    // Process fourth IP segment.
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.ip.3)
+                            .desired_width(field_width)
+                            .id(ip3_id),
+                    );
+                    sanitize_ip_segment(&mut app.ip.3);
+                });
+
+                // Process pending auto-advance after drawing the IP boxes.
+                if let Some(next_id) = app.state_machine.get_pending_auto_advance().take() {
+                    ui.memory_mut(|mem| mem.request_focus(next_id));
+                }
+
+                ui.add_space(8.0);
+
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                        ui.label("PORT:");
+                    });
+                });
+
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let field_width = ui.available_width() / 10.0; // Adjust as needed.
+                    let port_id = ui.make_persistent_id("port");
+
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.port_str)
+                            .desired_width(field_width)
+                            .id(port_id),
+                    );
+                    ui.label("   port should be between 2000 and 10000");
+                    sanitize_port_segment(&mut app.port_str);
+                });
+
+                ui.add_space(8.0);
+
+                // Centered horizontal layout for the ENTER button below the IP boxes.
+                ui.horizontal(|ui| {
+                    if ui.button("ENTER").clicked() {
+                        // Remove leading zeros from each IP segment.
+                        app.ip.0 = remove_leading_zeros(&app.ip.0);
+                        app.ip.1 = remove_leading_zeros(&app.ip.1);
+                        app.ip.2 = remove_leading_zeros(&app.ip.2);
+                        app.ip.3 = remove_leading_zeros(&app.ip.3);
+                        app.port = app.port_str.parse::<u16>().unwrap_or(8080);
+                        if app.port < 2000 || app.port > 10000 {
+                            app.port = 8080;
+                        }
+                        next_state = Sending;
+                    }
+                });
+            });
+        });
+
+        next_state
+    }
+
+
 }

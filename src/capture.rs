@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 pub mod capture {
 
     use egui::{pos2, ColorImage};
