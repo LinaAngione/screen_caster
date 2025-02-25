@@ -19,6 +19,8 @@ use crate::state_machine::state::StateMachine;
 use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 
+use local_ip_address::local_ip;
+
 const FRAMERATE: usize = 60;
 const FRAMEPERIOD: f64 = 1.0 / (FRAMERATE as f64);
 const WAIT_FRAME: Duration = Duration::from_micros((FRAMEPERIOD * 1_000_000.0) as u64);
@@ -42,7 +44,7 @@ impl Default for MouseDragHandler {
 
 fn main() -> eframe::Result {
 
-    //to delete
+
     let args: Vec<String> = env::args().collect();
     let name =
     if args.len() !=  2 {

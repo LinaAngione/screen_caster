@@ -1,4 +1,5 @@
 pub mod state{
+    use std::process::exit;
     use crate::capture::capture::{capture, crop_color_image, get_monitors};
     use crate::state_machine::state::State::*;
     use crate::{MyApp, FRAMERATE, WAIT_FRAME};
@@ -6,6 +7,7 @@ pub mod state{
     use eframe::epaint::ColorImage;
     use std::sync::Arc;
     use std::time::Instant;
+    use local_ip_address::local_ip;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
     use tokio::runtime::Runtime;
@@ -13,6 +15,8 @@ pub mod state{
     use tokio::sync::mpsc::{Receiver, Sender};
     use tokio::task::JoinHandle;
     use crate::ui::ui::{key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, write_ip_ui};
+
+    const DEFAULT_PORT: u16 = 8080;
 
     #[derive(Ord, PartialOrd, Eq, PartialEq, Clone)]
     pub enum State
@@ -142,25 +146,24 @@ pub mod state{
                 }
 
                 SetSocket => {
+                    if self.handle.is_none() {
+                        self.handle = Some(self.runtime.spawn(async_establish_connection_server_side(self.tx.clone())));
+                    }
+                    else if self.handle.as_ref().unwrap().is_finished(){
+                        app.socket = Some(Arc::new(Mutex::new(self.rx.blocking_recv().expect("tx channel close too soon"))));
+                        self.state = Sending;
+                    }
+                }
+
+                SetConnection => {
                     let state = write_ip_ui(ctx, app);
                     if state == Sending && self.handle.is_none() {
                         println!("ip: {}.{}.{}.{}", app.ip.0, app.ip.1, app.ip.2, app.ip.3);
-                        self.handle = Some(self.runtime.spawn(async_establish_connection_server_side(self.tx.clone(), app.formatted_ip(), app.port)));
+                        self.handle = Some(self.runtime.spawn(async_establish_connection_client_side(self.tx.clone(), app.formatted_ip(), app.port)));
                     }
                     if self.handle.is_some() && self.handle.as_ref().unwrap().is_finished(){
                         app.socket = Some(Arc::new(Mutex::new(self.rx.blocking_recv().expect("tx channel close too soon"))));
                         self.state = Sending;
-                    }
-
-                }
-
-                SetConnection => {
-                    if self.handle.is_none() {
-                        self.handle = Some(self.runtime.spawn(async_establish_connection_client_side(self.tx.clone())));
-                    }
-                    else if self.handle.as_ref().unwrap().is_finished(){
-                        app.socket = Some(Arc::new(Mutex::new(self.rx.blocking_recv().expect("tx channel close too soon"))));
-                        self.state = Receiving;
                     }
                 }
 
@@ -191,19 +194,23 @@ pub mod state{
         }
     }
 
-    async fn async_establish_connection_server_side(tx: Sender<TcpStream>, ip: String, port: u16) {
-        //local 127.0.0.1
-        let listener = TcpListener::bind(format!("{ip}:{port}"))
+    async fn async_establish_connection_server_side(tx: Sender<TcpStream>) {
+        //to delete
+        let local_ip = local_ip().expect("Error getting local IP address").to_string();
+        println!("Local IP Address: {}", local_ip);
+        let listener = TcpListener::bind(format!("{}:{}", local_ip, DEFAULT_PORT))
             .await
             .expect("Error binding with listener");
-        println!("Server listening on {ip}:{port}");
+        println!("Server listening on {:?}:{}", local_ip, DEFAULT_PORT);
         let (socket, _) = listener.accept().await.expect("Error accepting connection");
         println!("Client connected!");
         tx.send(socket).await.expect("Unexpected behavior");
     }
 
-    async fn async_establish_connection_client_side(tx: Sender<TcpStream>) {
-        let connection = TcpStream::connect("127.0.0.1:8080").await.expect("Error connecting to socket server");
+    async fn async_establish_connection_client_side(tx: Sender<TcpStream>, ip: String, port: u16) {
+        let connection = TcpStream::connect(format!("{ip}:{port}"))
+            .await
+            .expect("Error connecting to socket server");
         println!("Connected to server!");
         tx.send(connection).await.expect("Unexpected behavior");
     }
