@@ -163,7 +163,7 @@ pub mod state{
                     }
                     if self.handle.is_some() && self.handle.as_ref().unwrap().is_finished(){
                         app.socket = Some(Arc::new(Mutex::new(self.rx.blocking_recv().expect("tx channel close too soon"))));
-                        self.state = Sending;
+                        self.state = Receiving;
                     }
                 }
 
