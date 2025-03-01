@@ -5,7 +5,7 @@ pub mod ui {
     use crate::{MouseDragHandler, MyApp};
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
-    use egui::{Button, Color32, ColorImage, Context, Image, ImageButton, Pos2, Rect, Rounding, Stroke, TextBuffer};
+    use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, Stroke};
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 85.0;
@@ -292,7 +292,7 @@ pub mod ui {
                         if sx2 - sx1 > 8.0 && sy2 - sy1 > 8.0 {
                             let rect = Rect::from_points(&[Pos2::new(sx1,sy1), Pos2::new(sx2,sy2)]);
                             ui.put(rect, Button::new("")
-                                .rounding(Rounding::ZERO)
+                                .corner_radius(CornerRadius::ZERO)
                                 .stroke(Stroke::new(2.0, Color32::DARK_GRAY))
                                 .fill(Color32::from_rgba_unmultiplied(160, 160, 160, 20)));
                         }
@@ -420,7 +420,8 @@ pub mod ui {
     /// - Non-digit characters are filtered out.
     /// - When a segment reaches 3 digits, auto-advance is scheduled for the next frame.
     /// - When "ENTER" is clicked, leading zeros are removed from each segment.
-    pub fn write_ip_ui(ctx: &egui::Context, app: &mut MyApp) -> State {
+    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String)) -> Option<String> {
+        let mut inserted_addr = None;
         let mut next_state = SetSocket;
         app.keys.update_keys_on_press(ctx);
 
@@ -475,12 +476,12 @@ pub mod ui {
 
                     // Process first IP segment.
                     let resp0 = ui.add(
-                        egui::TextEdit::singleline(&mut app.ip.0)
+                        egui::TextEdit::singleline(&mut addr.0)
                             .desired_width(field_width)
                             .id(ip0_id),
                     );
-                    sanitize_ip_segment(&mut app.ip.0);
-                    if resp0.changed() && app.ip.0.len() == 3 && ui.memory(|mem| mem.has_focus(ip0_id)) {
+                    sanitize_ip_segment(&mut addr.0);
+                    if resp0.changed() && addr.0.len() == 3 && ui.memory(|mem| mem.has_focus(ip0_id)) {
                         if app.state_machine.get_pending_auto_advance().is_none() {
                             app.state_machine.set_pending_auto_advance(Some(ip1_id));
                         }
@@ -489,12 +490,12 @@ pub mod ui {
 
                     // Process second IP segment.
                     let resp1 = ui.add(
-                        egui::TextEdit::singleline(&mut app.ip.1)
+                        egui::TextEdit::singleline(&mut addr.1)
                             .desired_width(field_width)
                             .id(ip1_id),
                     );
-                    sanitize_ip_segment(&mut app.ip.1);
-                    if resp1.changed() && app.ip.1.len() == 3 && ui.memory(|mem| mem.has_focus(ip1_id)) {
+                    sanitize_ip_segment(&mut addr.1);
+                    if resp1.changed() && addr.1.len() == 3 && ui.memory(|mem| mem.has_focus(ip1_id)) {
                         if app.state_machine.get_pending_auto_advance().is_none() {
                             app.state_machine.set_pending_auto_advance(Some(ip2_id));
                         }
@@ -503,12 +504,12 @@ pub mod ui {
 
                     // Process third IP segment.
                     let resp2 = ui.add(
-                        egui::TextEdit::singleline(&mut app.ip.2)
+                        egui::TextEdit::singleline(&mut addr.2)
                             .desired_width(field_width)
                             .id(ip2_id),
                     );
-                    sanitize_ip_segment(&mut app.ip.2);
-                    if resp2.changed() && app.ip.2.len() == 3 && ui.memory(|mem| mem.has_focus(ip2_id)) {
+                    sanitize_ip_segment(&mut addr.2);
+                    if resp2.changed() && addr.2.len() == 3 && ui.memory(|mem| mem.has_focus(ip2_id)) {
                         if app.state_machine.get_pending_auto_advance().is_none() {
                             app.state_machine.set_pending_auto_advance(Some(ip3_id));
                         }
@@ -517,11 +518,11 @@ pub mod ui {
 
                     // Process fourth IP segment.
                     ui.add(
-                        egui::TextEdit::singleline(&mut app.ip.3)
+                        egui::TextEdit::singleline(&mut addr.3)
                             .desired_width(field_width)
                             .id(ip3_id),
                     );
-                    sanitize_ip_segment(&mut app.ip.3);
+                    sanitize_ip_segment(&mut addr.3);
                 });
 
                 // Process pending auto-advance after drawing the IP boxes.
@@ -543,12 +544,12 @@ pub mod ui {
                     let port_id = ui.make_persistent_id("port");
 
                     ui.add(
-                        egui::TextEdit::singleline(&mut app.port_str)
+                        egui::TextEdit::singleline(&mut addr.4)
                             .desired_width(field_width)
                             .id(port_id),
                     );
                     ui.label("   port should be between 2000 and 10000");
-                    sanitize_port_segment(&mut app.port_str);
+                    sanitize_port_segment(&mut addr.4);
                 });
 
                 ui.add_space(8.0);
@@ -557,21 +558,18 @@ pub mod ui {
                 ui.horizontal(|ui| {
                     if ui.button("ENTER").clicked() {
                         // Remove leading zeros from each IP segment.
-                        app.ip.0 = remove_leading_zeros(&app.ip.0);
-                        app.ip.1 = remove_leading_zeros(&app.ip.1);
-                        app.ip.2 = remove_leading_zeros(&app.ip.2);
-                        app.ip.3 = remove_leading_zeros(&app.ip.3);
-                        app.port = app.port_str.parse::<u16>().unwrap_or(8080);
-                        if app.port < 2000 || app.port > 10000 {
-                            app.port = 8080;
-                        }
+                        addr.0 = remove_leading_zeros(&addr.0);
+                        addr.1 = remove_leading_zeros(&addr.1);
+                        addr.2 = remove_leading_zeros(&addr.2);
+                        addr.3 = remove_leading_zeros(&addr.3);
                         next_state = Sending;
+
+                        inserted_addr = Some(format!("{}.{}.{}.{}:{}", addr.0, addr.1, addr.2, addr.3, addr.4));
                     }
-                });
+                })
             });
         });
-
-        next_state
+        inserted_addr
     }
 
 

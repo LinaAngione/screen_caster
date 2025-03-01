@@ -1,9 +1,11 @@
 pub mod capture {
-
     use egui::{pos2, ColorImage};
+    use image::imageops::FilterType;
     use xcap::image::{RgbaImage};
     use xcap::{Window, XCapError};
     use xcap::Monitor;
+
+    const RESOLUTION_REDUCTION: f64 = 0.8;
 
     pub fn primary_monitor() -> Result<Monitor, XCapError> {
         match Monitor::all() {
@@ -33,7 +35,11 @@ pub mod capture {
     pub fn capture(monitor: &Monitor) -> Result<RgbaImage, XCapError> {
         match monitor.capture_image() {
             Ok(img) => {
-                Ok(img)
+                let width = (img.width() as f64* RESOLUTION_REDUCTION).ceil() as u32;
+                let height = (img.height() as f64* RESOLUTION_REDUCTION).ceil() as u32;
+                // Use a high-quality filter (Lanczos3) for downscaling :
+                let resized = image::imageops::resize(&img, width, height, FilterType::Nearest);
+                Ok(resized)
             }
             Err(e) => {
                 println!("Failed to capture screenshot: {}", e);
@@ -41,7 +47,6 @@ pub mod capture {
             }
         }
     }
-
 
     pub fn capture_window(window: &Window) -> Result<RgbaImage, XCapError> {
         match window.capture_image() {
@@ -122,6 +127,17 @@ pub mod capture {
             return Some(ColorImage::from_rgba_unmultiplied(size, pixels.as_slice()))
         }
         None
+    }
+
+    pub fn screenshot_monitors() -> Vec<ColorImage> {
+        let mut screenshots = Vec::new();
+        for m in get_monitors() {
+            if let Ok(preview) = capture(&m) {
+                screenshots.push(ColorImage::from_rgba_unmultiplied(
+                    [preview.width() as usize, preview.height() as usize], preview.as_raw()));
+            }
+        }
+        screenshots
     }
 
 }

@@ -2,6 +2,7 @@ mod capture;
 mod ui;
 mod state_machine;
 mod key_handler;
+mod network;
 
 use crate::capture::capture::{image_from_path, primary_monitor};
 use eframe::egui::{self, ColorImage, TextureHandle};
@@ -9,19 +10,13 @@ use eframe::emath::Pos2;
 use eframe::{App, Frame, HardwareAcceleration};
 use egui::Vec2;
 use egui::{Key, Rect, ViewportBuilder, Visuals};
-use std::env;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use xcap::Monitor;
 
 use crate::key_handler::key::KeyHandler;
 use crate::state_machine::state::StateMachine;
-use tokio::net::TcpStream;
-use tokio::sync::Mutex;
 
-use local_ip_address::local_ip;
-
-const FRAMERATE: usize = 60;
+const FRAMERATE: usize = 120;
 const FRAMEPERIOD: f64 = 1.0 / (FRAMERATE as f64);
 const WAIT_FRAME: Duration = Duration::from_micros((FRAMEPERIOD * 1_000_000.0) as u64);
 const WINDOW_NAME: &str = "Screen Caster";
@@ -107,17 +102,11 @@ struct MyApp {
     crop: Option<Rect>,
     keys: KeyHandler,
     changing_keys: Option<(String, Key)>,
-    socket: Option<Arc<Mutex<TcpStream>>>,
     state_machine: StateMachine,
-    ip: (String,String,String,String),
-    port: u16,
-    port_str: String,
 }
 
 impl MyApp {
-
     fn new(monitor: Monitor) -> Self {
-
         let mut keys = KeyHandler::new();
         keys.add_key(Key::Space, "PAUSE".to_string(), false);
         keys.add_key(Key::H, "HIDE".to_string(), false);
@@ -136,24 +125,8 @@ impl MyApp {
             crop: None,
             keys,
             changing_keys: None,
-            socket: None,
             state_machine: StateMachine::new(),
-            ip: (String::default(), String::default(), String::default(), String::default()),
-            port: 0,
-            port_str: String::default(),
         }
-    }
-
-    pub fn formatted_ip(&self) -> String {
-        let mut ip = String::new();
-        ip.push_str(self.ip.0.as_str());
-        ip.push_str(".");
-        ip.push_str(self.ip.1.as_str());
-        ip.push_str(".");
-        ip.push_str(self.ip.2.as_str());
-        ip.push_str(".");
-        ip.push_str(self.ip.3.as_str());
-        ip
     }
 }
 
@@ -166,9 +139,8 @@ impl App for MyApp {
         ctx.set_visuals(Visuals::dark());
 
         //run current state routine
-        let mut state_machine = std::mem::replace(&mut self.state_machine, StateMachine::new());
+        let mut state_machine = std::mem::replace(&mut self.state_machine, /*dummy SM*/StateMachine::new());
         state_machine.run(ctx, self);
-
         self.state_machine = state_machine;
 
         //call update every WAIT_FRAME s
