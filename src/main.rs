@@ -145,6 +145,11 @@ impl App for MyApp {
 
         //call update every WAIT_FRAME s
         let t = self.timer.elapsed();
-        ctx.request_repaint_after(WAIT_FRAME.saturating_sub(t));
+        if self.state_machine.is_server() {
+            ctx.request_repaint_after(WAIT_FRAME.saturating_sub(t));
+        }
+        else {
+            ctx.request_repaint();
+        }
     }
 }

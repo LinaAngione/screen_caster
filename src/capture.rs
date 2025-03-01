@@ -48,6 +48,7 @@ pub mod capture {
         }
     }
 
+    #[allow(dead_code)]
     pub fn capture_window(window: &Window) -> Result<RgbaImage, XCapError> {
         match window.capture_image() {
             Ok(img) => {
@@ -60,6 +61,7 @@ pub mod capture {
         }
     }
 
+    #[allow(dead_code)]
     pub fn windows_list() -> Vec<String> {
         let windows = Window::all().unwrap().into_iter();
         let mut v = Vec::new();
@@ -69,6 +71,7 @@ pub mod capture {
         v
     }
 
+    #[allow(dead_code)]
     pub fn get_window(name: &str) -> Option<Window> {
         let list = Window::all();
         match list {
@@ -82,6 +85,7 @@ pub mod capture {
         }
     }
 
+    #[allow(dead_code)]
     pub fn windows_pos() -> Option<egui::Pos2> {
         let windows = Window::all().unwrap().into_iter().nth(1);
         match windows {

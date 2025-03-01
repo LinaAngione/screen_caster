@@ -21,6 +21,7 @@ pub mod key {
             &self.name
         }
 
+        #[allow(dead_code)]
         pub fn is_pressed(&self) -> bool {
             self.pressed
         }
@@ -53,6 +54,7 @@ pub mod key {
             self.vec.iter().find(|k| {k.name == key_name}).unwrap().pressed
         }
 
+        #[allow(dead_code)]
         pub fn key_change_state(&mut self, key_name: &str) {
             let v =  self.vec.iter_mut().find(|k| {k.name == key_name}).unwrap();
             v.invert_state();

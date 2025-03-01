@@ -6,7 +6,7 @@ pub mod state{
     use crate::{MyApp, FRAMERATE, WAIT_FRAME};
     use eframe::epaint::textures::TextureOptions;
     use eframe::epaint::ColorImage;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use std::time::Instant;
     use tokio::net::UdpSocket;
     use tokio::runtime::Runtime;
@@ -37,7 +37,8 @@ pub mod state{
         server_address: String,
         client_address: String,
         socket: Option<Arc<UdpSocket>>,
-        addr_temp: (String, String, String, String, String)
+        addr_temp: (String, String, String, String, String),
+        image_buffer: Arc<Mutex<ColorImage>>,
     }
 
     impl StateMachine {
@@ -57,6 +58,7 @@ pub mod state{
                 client_address: String::new(),
                 socket: None,
                 addr_temp: (String::new(), String::new(), String::new(), String::new(), String::new()),
+                image_buffer: Arc::new(Mutex::new(ColorImage::default())),
             }
         }
 
@@ -136,6 +138,9 @@ pub mod state{
                         let handle = self.handle.take().unwrap();
                         let (socket, _) = self.runtime.block_on(async { handle.await.expect("Error establishing connection") });
                         self.socket = Some(Arc::new(socket));
+                        let socket = self.socket.clone().unwrap();
+                        let buff = self.image_buffer.clone();
+                        self.runtime.spawn(receive_image(socket, buff));
                         self.state = Receiving;
                     }
                 }
@@ -147,15 +152,8 @@ pub mod state{
                         && !app.keys.key_pressed("HIDE")
                         && app.timer.elapsed() >= WAIT_FRAME {
 
-                        let socket = self.socket.clone().unwrap();
-
-                        if let Some(color_img) = self.runtime.block_on(self.runtime.spawn(receive_image(socket))).unwrap() {
-                            app.texture = Some(ctx.load_texture("image_texture", color_img, TextureOptions::LINEAR));
-                            app.timer = Instant::now();
-                        }
-                        else {
-                            println!("No image received");
-                        }
+                        app.texture = Some(ctx.load_texture("image_texture", self.image_buffer.lock().unwrap().clone(), TextureOptions::LINEAR));
+                        app.timer = Instant::now();
                     }
 
                     //UI HANDLER
