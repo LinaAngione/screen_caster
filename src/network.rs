@@ -146,7 +146,7 @@ pub mod network {
 
             let mut decoder = GzDecoder::new(&compressed_data[..]);
             let mut decompressed_data = Vec::new();
-            decoder.read_to_end(&mut decompressed_data).expect("Error decompressing data");
+          //  decoder.read_to_end(&mut decompressed_data).expect("Error decompressing data");
             match decoder.read_to_end(&mut decompressed_data){
                 Ok(..) => {
                     let w = width.unwrap();
