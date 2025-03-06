@@ -67,8 +67,16 @@ pub mod network {
         //building first UDP packet
         let header_first_size = 21;
         let first_payload = UDP_MAX_SIZE - header_first_size;
-        let fragments_num =
-            ((compressed_data.len() as u32 + width_bytes.len() as u32 * 3) as f64 / (UDP_MAX_SIZE - 9) as f64).ceil() as u32;
+        let subsequent_payload_size = UDP_MAX_SIZE - 9;
+
+        //let fragments_num =
+         //   ((compressed_data.len() as u32 + width_bytes.len() as u32 * 3) as f64 / (UDP_MAX_SIZE - 9) as f64).ceil() as u32;
+        let fragments_num: u32 = if compressed_data.len() <= first_payload {
+            1
+        } else {
+            let remainder = compressed_data.len() - first_payload;
+            1 + ((remainder as f64) / (subsequent_payload_size as f64)).ceil() as u32
+        };
         let mut left_to_send = compressed_data;
 
         let (image_frag, remainder) = get_frag(&left_to_send, first_payload);
@@ -107,8 +115,6 @@ pub mod network {
     }
 
     pub async fn receive_image(socket: Arc<UdpSocket>, image_buffer: Arc<std::sync::Mutex<ColorImage>>) {
-
-
         loop {
             let mut width: Option<u32> = None;
             let mut height: Option<u32> = None;
@@ -116,7 +122,7 @@ pub mod network {
             let mut fragments_num: Option<u32> = None;
             let mut buffer = vec![0u8; UDP_MAX_SIZE + 10];
 
-            while fragments_num.is_none() || fragments.len() < fragments_num.unwrap() as usize {
+            while fragments_num.is_none() || (fragments.len() as u32) < fragments_num.unwrap() {
                 let (len, _) = socket.recv_from(&mut buffer).await.expect("Error receiving data");
 
                 let packet_number = u64::from_be_bytes(buffer[0..8].try_into().expect("Error parsing packet number"));
@@ -139,25 +145,49 @@ pub mod network {
 
 
             let mut compressed_data = Vec::new();
-            fragments.values_mut().for_each(|frag| {
+            /*fragments.values_mut().for_each(|frag| {
                 compressed_data.append(frag)
-            });
+            });*/
+            for frag in fragments.values() {
+                compressed_data.extend_from_slice(frag);
+            }
 
+            // Logga i primi 2 byte per verificare il formato GZIP
+            if compressed_data.len() >= 2 {
+                println!(
+                    "Header dei dati compressi: {:02X} {:02X}",
+                    compressed_data[0], compressed_data[1]
+                );
+            }
 
             let mut decoder = GzDecoder::new(&compressed_data[..]);
             let mut decompressed_data = Vec::new();
-          //  decoder.read_to_end(&mut decompressed_data).expect("Error decompressing data");
-            match decoder.read_to_end(&mut decompressed_data){
-                Ok(..) => {
-                    let w = width.unwrap();
-                    let h = height.unwrap();
-                    *image_buffer.lock().unwrap() = ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &decompressed_data);
+            //  decoder.read_to_end(&mut decompressed_data).expect("Error decompressing data");
+            match decoder.read_to_end(&mut decompressed_data) {
+                Ok(_) if !decompressed_data.is_empty() => {
+                    if let (Some(w), Some(h)) = (width, height) {
+                        *image_buffer.lock().unwrap() =
+                            ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &decompressed_data);
+                    } else {
+                        eprintln!("Errore: width o height non definiti");
+                    }
                 }
-                Err(..)=>{}
+                Ok(_) => {
+                    eprintln!(
+                        "Decompressione riuscita ma i dati risultano vuoti! Dati compressi: {} byte",
+                        compressed_data.len()
+                    );
+                    continue; // Salta questo frame e attende il successivo
+                }
+                Err(e) => {
+                    eprintln!(
+                        "Errore nella decompressione: {:?}, dimensione dati compressi: {} byte",
+                        e,
+                        compressed_data.len()
+                    );
+                    continue; // Salta questo frame
+                }
             }
-            let w = width.unwrap();
-            let h = height.unwrap();
-            *image_buffer.lock().unwrap() = ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &decompressed_data);
         }
     }
 
