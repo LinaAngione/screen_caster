@@ -147,7 +147,14 @@ pub mod network {
             let mut decoder = GzDecoder::new(&compressed_data[..]);
             let mut decompressed_data = Vec::new();
             decoder.read_to_end(&mut decompressed_data).expect("Error decompressing data");
-
+            match decoder.read_to_end(&mut decompressed_data){
+                Ok(..) => {
+                    let w = width.unwrap();
+                    let h = height.unwrap();
+                    *image_buffer.lock().unwrap() = ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &decompressed_data);
+                }
+                Err(..)=>{}
+            }
             let w = width.unwrap();
             let h = height.unwrap();
             *image_buffer.lock().unwrap() = ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &decompressed_data);
