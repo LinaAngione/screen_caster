@@ -370,6 +370,9 @@ pub mod ui {
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.centered_and_justified(|ui| {
                 if let Some(texture) = &app.texture {
+                    if texture.size()[0] <= 0 || texture.size()[1] <= 0 {
+                        return;
+                    }
                     let tex_size = texture.size();
                     let tex_size_f32 = (tex_size[0] as f32, tex_size[1] as f32);
                     let available = ui.available_size();

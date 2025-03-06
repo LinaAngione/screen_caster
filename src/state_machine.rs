@@ -151,7 +151,6 @@ pub mod state{
                     if !app.keys.key_pressed("PAUSE")
                         && !app.keys.key_pressed("HIDE")
                         && app.timer.elapsed() >= WAIT_FRAME {
-
                         app.texture = Some(ctx.load_texture("image_texture", self.image_buffer.lock().unwrap().clone(), TextureOptions::LINEAR));
                         app.timer = Instant::now();
                     }

@@ -108,6 +108,7 @@ pub mod network {
 
     pub async fn receive_image(socket: Arc<UdpSocket>, image_buffer: Arc<std::sync::Mutex<ColorImage>>) {
 
+
         loop {
             let mut width: Option<u32> = None;
             let mut height: Option<u32> = None;
