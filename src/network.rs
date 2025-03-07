@@ -12,6 +12,7 @@ pub mod network {
 
     const DEFAULT_PORT: u16 = 8080;
     const UDP_MAX_SIZE: usize = 60_000;// bytes
+    const LOW_RES_CODE: &[u8; 1] = &[0];
 
     /// Splits the provided data slice at split_point.
     /// If data.len() <= split_point, returns (all_data, empty_vec).
@@ -46,7 +47,6 @@ pub mod network {
 
     pub async fn send_image(img: ColorImage, socket: Arc<UdpSocket>, destination_addr: String, img_id: u32) -> Result<(), eframe::Error>  {
 
-        println!("Sending image with id {}", img_id);
 
         let width = img.width() as u32;
         let height = img.height() as u32;
@@ -155,7 +155,6 @@ pub mod network {
             frag_ready = None;
             id_ready = None;
 
-            println!("start receiving image");
             while frag_ready.is_none() {
                 let (len, _) = socket.recv_from(&mut buffer).await.expect("Error receiving data");
 
@@ -163,7 +162,6 @@ pub mod network {
                 let frag_id = u32::from_be_bytes(buffer[4..8].try_into().expect("Error parsing packet number"));
 
                 if !imgs.contains_key(&img_id) {    //new image arrived
-                    println!("New image arrived with id {}", img_id);
 
                     if imgs.len() >= imgs_size {
                         imgs.pop_first();
@@ -171,8 +169,7 @@ pub mod network {
                         println!("Image buffer size incremented to {}", imgs_size);
                         if imgs_size >= imgs_max_size {
                             println!("limit reached resetting and asking for lower res");
-                            //todo ask for lower resolution
-                            socket.send_to("LOWER RES".as_bytes(), server_addr.clone()).await.expect("Error sending data");
+                            socket.send_to(LOW_RES_CODE, server_addr.clone()).await.expect("Error sending data");
                             imgs_size = 20;
                             imgs.clear();
                         }
@@ -217,14 +214,12 @@ pub mod network {
                 compressed_data.extend_from_slice(&frag);
             }
 
-            println!("Decompression start");
 
             let mut decoder = GzDecoder::new(&compressed_data[..]);
             let mut decompressed_data = Vec::new();
             match decoder.read_to_end(&mut decompressed_data) {
                 Ok(_) if !decompressed_data.is_empty() => {
                     let (w, h) = (width_ready, height_ready);
-                    println!("Success: {:?} byte", compressed_data.len());
                     *image_buffer.lock().unwrap() = ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &decompressed_data);
                     *image_ready.lock().unwrap() = true;
                 }
