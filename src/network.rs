@@ -142,7 +142,7 @@ pub mod network {
     pub async fn receive_image(socket: Arc<UdpSocket>, image_buffer: Arc<std::sync::Mutex<ColorImage>>, image_ready: Arc<std::sync::Mutex<bool>>) {
 
         let mut buffer = vec![0u8; UDP_MAX_SIZE + 10];
-        let max_coexisting_imgs = 20;
+        let mut max_coexisting_imgs = 20;
         let mut imgs:BTreeMap<u32, FragmentsHandler> = BTreeMap::new();
         let mut frag_ready;
         let mut height_ready = 0;
@@ -166,6 +166,7 @@ pub mod network {
 
                     if imgs.len() >= max_coexisting_imgs {
                         imgs.pop_first();
+                        max_coexisting_imgs *= 2;
                     }
 
                     let frag_num = u32::from_be_bytes(buffer[8..12].try_into().expect("Error parsing fragments number"));
