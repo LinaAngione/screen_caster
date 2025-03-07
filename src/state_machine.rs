@@ -40,6 +40,7 @@ pub mod state{
         addr_temp: (String, String, String, String, String),
         image_buffer: Arc<Mutex<ColorImage>>,
         new_image_ready: Arc<Mutex<bool>>,
+        img_id: u32,
     }
 
     impl StateMachine {
@@ -61,6 +62,7 @@ pub mod state{
                 addr_temp: (String::new(), String::new(), String::new(), String::new(), String::new()),
                 image_buffer: Arc::new(Mutex::new(ColorImage::default())),
                 new_image_ready: Arc::new(Mutex::new(false)),
+                img_id: 0,
             }
         }
 
@@ -114,10 +116,12 @@ pub mod state{
 
                             let socket = self.socket.clone().unwrap();
                             let client_addr = self.client_address.clone();
+                            let img_id = self.img_id;
+                            self.img_id += 1;
 
                             // Spawn an asynchronous task to send the image to the peer.
                             self.runtime.spawn(async move {
-                                if let Err(e) = send_image(color_img, socket, client_addr).await {
+                                if let Err(e) = send_image(color_img, socket, client_addr, img_id).await {
                                     eprintln!("Error sending image: {}", e);
                                 }
                             });

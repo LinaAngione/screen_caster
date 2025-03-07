@@ -44,7 +44,10 @@ pub mod network {
         (socket, "".to_string())
     }
 
-    pub async fn send_image(img: ColorImage, socket: Arc<UdpSocket>, destination_addr: String) -> Result<(), eframe::Error>  {
+    pub async fn send_image(img: ColorImage, socket: Arc<UdpSocket>, destination_addr: String, img_id: u32) -> Result<(), eframe::Error>  {
+
+        println!("Sending image with id {}", img_id);
+
         let width = img.width() as u32;
         let height = img.height() as u32;
 
@@ -57,29 +60,31 @@ pub mod network {
         let compressed_data = encoder.finish().expect("Error finishing encoder");
 
         // Conversion to bytes to be sent in the UDP packet
-        let mut packet_number: u64 = 0;                 // 8 bytes when converted
+        let mut image_id: u32 = img_id;                 // 4 bytes when converted
+        let mut frag_id: u32 = 0;                       // 4 bytes
         let width_bytes = width.to_be_bytes();   // 4 bytes
         let height_bytes = height.to_be_bytes(); // 4 bytes
 
         // Building first UDP packet
-        let header_first_size = 21;
-        let first_payload = UDP_MAX_SIZE - header_first_size;
-        let subsequent_payload_size = UDP_MAX_SIZE - 9;
+        let header_first_size = 20;
+        let header_next_size = 8;
+        let first_payload_size = UDP_MAX_SIZE - header_first_size;
+        let next_payload_size = UDP_MAX_SIZE - header_next_size;
 
-        let fragments_num: u32 = if compressed_data.len() <= first_payload {
+        let fragments_num: u32 = if compressed_data.len() <= first_payload_size {
             1
         } else {
-            let remainder = compressed_data.len() - first_payload;
-            1 + ((remainder as f64) / (subsequent_payload_size as f64)).ceil() as u32
+            let remainder = compressed_data.len() - first_payload_size;
+            1 + ((remainder as f64) / (next_payload_size as f64)).ceil() as u32
         };
         let mut left_to_send = compressed_data;
 
-        let (image_frag, remainder) = get_frag(&left_to_send, first_payload);
+        let (image_frag, remainder) = get_frag(&left_to_send, first_payload_size);
         left_to_send = remainder;
 
         let mut packet = Vec::with_capacity(UDP_MAX_SIZE);
-        packet.extend_from_slice(&packet_number.to_be_bytes());
-        packet.push(1); // first packet flag
+        packet.extend_from_slice(&image_id.to_be_bytes());
+        packet.extend_from_slice(&frag_id.to_be_bytes());
         packet.extend_from_slice(&fragments_num.to_be_bytes());
         packet.extend_from_slice(&width_bytes);
         packet.extend_from_slice(&height_bytes);
@@ -87,73 +92,120 @@ pub mod network {
 
         // Sending first packet
         socket.send_to(&packet, destination_addr.clone()).await.expect("Error sending data");
-        packet_number += 1;
 
-        let header_size = 9;
-        let payload_size = UDP_MAX_SIZE - header_size;
+        frag_id += 1;
 
         // Send other packets
         while !left_to_send.is_empty() {
-            let (frag, remainder) = get_frag(&left_to_send, payload_size);
+            let (frag, remainder) = get_frag(&left_to_send, next_payload_size);
             left_to_send = remainder;
 
             let mut packet = Vec::with_capacity(UDP_MAX_SIZE);
-            packet.extend_from_slice(&packet_number.to_be_bytes());
-            packet.push(0);
+            packet.extend_from_slice(&image_id.to_be_bytes());
+            packet.extend_from_slice(&frag_id.to_be_bytes());
             packet.extend_from_slice(&frag);
 
             socket.send_to(&packet, destination_addr.clone()).await.expect("Error sending data");
-            packet_number += 1;
+            frag_id += 1;
         }
 
         Ok(())
     }
 
+    struct FragmentsHandler {
+        map: BTreeMap<u32, Vec<u8>>,
+        frag_num: u32,
+        width: u32,
+        height: u32,
+    }
+
+    impl FragmentsHandler {
+
+        pub fn new(frag_num: u32, width: u32, height: u32) -> Self {
+            Self {
+                map: BTreeMap::new(),
+                frag_num,
+                width,
+                height,
+            }
+        }
+
+        pub fn is_full(&self) -> bool {
+            self.map.len() as u32 == self.frag_num
+        }
+
+        pub fn insert(&mut self, frag_id: u32, data: Vec<u8>) {
+            self.map.insert(frag_id, data);
+        }
+    }
+
     pub async fn receive_image(socket: Arc<UdpSocket>, image_buffer: Arc<std::sync::Mutex<ColorImage>>, image_ready: Arc<std::sync::Mutex<bool>>) {
-        let mut width: Option<u32>;
-        let mut height: Option<u32>;
-        let mut fragments: BTreeMap<u64, Vec<u8>> = BTreeMap::new();
-        let mut fragments_num: Option<u32>;
+
         let mut buffer = vec![0u8; UDP_MAX_SIZE + 10];
-        let mut image_shield :usize = 2;
+        let max_coexisting_imgs = 20;
+        let mut imgs:BTreeMap<u32, FragmentsHandler> = BTreeMap::new();
+        let mut frag_ready;
+        let mut height_ready = 0;
+        let mut width_ready = 0;
+        let mut id_ready;
+
         loop {
-            width = None;
-            height = None;
-            fragments.clear();
-            fragments_num = None;
+
+            frag_ready = None;
+            id_ready = None;
 
             println!("start receiving image");
-            while fragments_num.is_none() || (fragments.len() as u32) < fragments_num.unwrap() {
+            while frag_ready.is_none() {
                 let (len, _) = socket.recv_from(&mut buffer).await.expect("Error receiving data");
 
-                let packet_number = u64::from_be_bytes(buffer[0..8].try_into().expect("Error parsing packet number"));
-                let first = buffer[8];
+                let img_id = u32::from_be_bytes(buffer[0..4].try_into().expect("Error parsing img id"));
+                let frag_id = u32::from_be_bytes(buffer[4..8].try_into().expect("Error parsing packet number"));
 
-                if first == 1 {
-                    image_shield -= 1;
-                    if image_shield > 0 {
-                        continue;
+                if !imgs.contains_key(&img_id) {    //new image arrived
+                    println!("New image arrived with id {}", img_id);
+
+                    if imgs.len() >= max_coexisting_imgs {
+                        imgs.pop_first();
                     }
-                    image_shield = 2;
-                    println!("new frame received cleaning mem");
-                    // If a new image arrives, discard the previous one
-                    fragments.clear();
-                    fragments_num = Some(u32::from_be_bytes(buffer[9..13].try_into().expect("Error parsing fragments number")));
-                    width = Some(u32::from_be_bytes(buffer[13..17].try_into().expect("Error parsing width")));
-                    height = Some(u32::from_be_bytes(buffer[17..21].try_into().expect("Error parsing height")));
-                    let frag_data = buffer[21..len].to_vec();
-                    fragments.insert(packet_number, frag_data);
+
+                    let frag_num = u32::from_be_bytes(buffer[8..12].try_into().expect("Error parsing fragments number"));
+                    let width = u32::from_be_bytes(buffer[12..16].try_into().expect("Error parsing width"));
+                    let height = u32::from_be_bytes(buffer[16..20].try_into().expect("Error parsing height"));
+                    let frag_data = buffer[20..len].to_vec();
+
+                    let mut frag_map = FragmentsHandler::new(frag_num, width, height);
+
+                    frag_map.insert(frag_id, frag_data);
+                    imgs.insert(img_id, frag_map);
+
                 } else {
-                    let frag_data = buffer[9..len].to_vec();
-                    fragments.insert(packet_number, frag_data);
+                    let frag_data = buffer[8..len].to_vec();
+                    let frag_map = imgs.get_mut(&img_id).expect("Error getting existing fragments map");
+                    frag_map.insert(frag_id, frag_data);
+                    if frag_map.is_full() {
+                        id_ready = Some(img_id);
+                    }
+                }
+
+                //remove all images until it find the one that is ready (old one are discarded)
+                if let Some(id) = id_ready {
+                    loop{
+                        let (this_id, this_frag_handler) = imgs.pop_first().unwrap();
+                        if this_id == id {
+                            frag_ready = Some(this_frag_handler.map.values().cloned().collect::<Vec<_>>());
+                            width_ready = this_frag_handler.width;
+                            height_ready = this_frag_handler.height;
+                            break;
+                        }
+                    }
                 }
             }
 
+            let frags = frag_ready.unwrap();
             let mut compressed_data = Vec::new();
-            for frag in fragments.values() {
-                compressed_data.extend_from_slice(frag);
+            for frag in frags {
+                compressed_data.extend_from_slice(&frag);
             }
-
 
             println!("Decompression start");
 
@@ -161,14 +213,10 @@ pub mod network {
             let mut decompressed_data = Vec::new();
             match decoder.read_to_end(&mut decompressed_data) {
                 Ok(_) if !decompressed_data.is_empty() => {
-                    if let (Some(w), Some(h)) = (width, height) {
-                        println!("Success: {:?} byte", compressed_data.len());
-                        *image_buffer.lock().unwrap() =
-                            ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &decompressed_data);
-                        *image_ready.lock().unwrap() = true;
-                    } else {
-                        eprintln!("Error: width or height not defined");
-                    }
+                    let (w, h) = (width_ready, height_ready);
+                    println!("Success: {:?} byte", compressed_data.len());
+                    *image_buffer.lock().unwrap() = ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &decompressed_data);
+                    *image_ready.lock().unwrap() = true;
                 }
                 Ok(_) => {
                     eprintln!(
