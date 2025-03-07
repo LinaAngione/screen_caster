@@ -110,12 +110,17 @@ pub mod network {
     }
 
     pub async fn receive_image(socket: Arc<UdpSocket>, image_buffer: Arc<std::sync::Mutex<ColorImage>>, image_ready: Arc<std::sync::Mutex<bool>>) {
+        let mut width: Option<u32>;
+        let mut height: Option<u32>;
+        let mut fragments: BTreeMap<u64, Vec<u8>> = BTreeMap::new();
+        let mut fragments_num: Option<u32>;
+        let mut buffer = vec![0u8; UDP_MAX_SIZE + 10];
+        let mut image_shield :usize = 2;
         loop {
-            let mut width: Option<u32> = None;
-            let mut height: Option<u32> = None;
-            let mut fragments: BTreeMap<u64, Vec<u8>> = BTreeMap::new();
-            let mut fragments_num: Option<u32> = None;
-            let mut buffer = vec![0u8; UDP_MAX_SIZE + 10];
+            width = None;
+            height = None;
+            fragments.clear();
+            fragments_num = None;
 
             println!("start receiving image");
             while fragments_num.is_none() || (fragments.len() as u32) < fragments_num.unwrap() {
@@ -125,7 +130,12 @@ pub mod network {
                 let first = buffer[8];
 
                 if first == 1 {
-                    println!("new frame receaved cleaning mem");
+                    image_shield -= 1;
+                    if image_shield > 0 {
+                        continue;
+                    }
+                    image_shield = 2;
+                    println!("new frame received cleaning mem");
                     // If a new image arrives, discard the previous one
                     fragments.clear();
                     fragments_num = Some(u32::from_be_bytes(buffer[9..13].try_into().expect("Error parsing fragments number")));
