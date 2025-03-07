@@ -13,7 +13,6 @@ pub mod network {
     const DEFAULT_PORT: u16 = 8080;
     const UDP_MAX_SIZE: usize = 60_000; // bytes
 
-
     /// Splits the provided data slice at split_point.
     /// If data.len() <= split_point, returns (all_data, empty_vec).
     fn get_frag(data: &[u8], split_point: usize) -> (Vec<u8>, Vec<u8>) {
@@ -29,7 +28,7 @@ pub mod network {
             .await
             .expect("Error binding with listener");
         println!("SERVER: listening on {}", address);
-        // Receive a message from any client to get his address
+        // Receive a message from any client to get its address
         let mut buf = [0u8; 1024];
         let (_, client_addr) = socket.recv_from(&mut buf).await.expect("Error receiving hello from client");
         println!("SERVER: connection established with client {}", client_addr);
@@ -45,32 +44,28 @@ pub mod network {
         (socket, "".to_string())
     }
 
-    pub async fn send_image(img: ColorImage, socket:  Arc<UdpSocket>, destination_addr: String) -> Result<(), eframe::Error>  {
-
+    pub async fn send_image(img: ColorImage, socket: Arc<UdpSocket>, destination_addr: String) -> Result<(), eframe::Error>  {
         let width = img.width() as u32;
         let height = img.height() as u32;
-
 
         // Convert to RGBA8 and get the raw pixel data
         let raw_data = img.as_raw();
 
-        //compression
+        // Compression
         let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
         encoder.write_all(&raw_data).expect("Error writing to encoder");
         let compressed_data = encoder.finish().expect("Error finishing encoder");
 
-        //conversion in byte to be sent in UDP packet
+        // Conversion to bytes to be sent in the UDP packet
         let mut packet_number: u64 = 0;                 // 8 bytes when converted
         let width_bytes = width.to_be_bytes();   // 4 bytes
         let height_bytes = height.to_be_bytes(); // 4 bytes
 
-        //building first UDP packet
+        // Building first UDP packet
         let header_first_size = 21;
         let first_payload = UDP_MAX_SIZE - header_first_size;
         let subsequent_payload_size = UDP_MAX_SIZE - 9;
 
-        //let fragments_num =
-         //   ((compressed_data.len() as u32 + width_bytes.len() as u32 * 3) as f64 / (UDP_MAX_SIZE - 9) as f64).ceil() as u32;
         let fragments_num: u32 = if compressed_data.len() <= first_payload {
             1
         } else {
@@ -84,20 +79,20 @@ pub mod network {
 
         let mut packet = Vec::with_capacity(UDP_MAX_SIZE);
         packet.extend_from_slice(&packet_number.to_be_bytes());
-        packet.push(1); //first packet flag
+        packet.push(1); // first packet flag
         packet.extend_from_slice(&fragments_num.to_be_bytes());
         packet.extend_from_slice(&width_bytes);
         packet.extend_from_slice(&height_bytes);
         packet.extend_from_slice(&image_frag);
 
-        //sending first packet
+        // Sending first packet
         socket.send_to(&packet, destination_addr.clone()).await.expect("Error sending data");
         packet_number += 1;
 
         let header_size = 9;
         let payload_size = UDP_MAX_SIZE - header_size;
 
-        //send other packets
+        // Send other packets
         while !left_to_send.is_empty() {
             let (frag, remainder) = get_frag(&left_to_send, payload_size);
             left_to_send = remainder;
@@ -114,7 +109,7 @@ pub mod network {
         Ok(())
     }
 
-    pub async fn receive_image(socket: Arc<UdpSocket>, image_buffer: Arc<std::sync::Mutex<ColorImage>>) {
+    pub async fn receive_image(socket: Arc<UdpSocket>, image_buffer: Arc<std::sync::Mutex<ColorImage>>, image_ready: Arc<std::sync::Mutex<bool>>) {
         loop {
             let mut width: Option<u32> = None;
             let mut height: Option<u32> = None;
@@ -128,9 +123,8 @@ pub mod network {
                 let packet_number = u64::from_be_bytes(buffer[0..8].try_into().expect("Error parsing packet number"));
                 let first = buffer[8];
 
-
                 if first == 1 {
-                    //if new image arrives, discard the preceding
+                    // If a new image arrives, discard the previous one
                     fragments.clear();
                     fragments_num = Some(u32::from_be_bytes(buffer[9..13].try_into().expect("Error parsing fragments number")));
                     width = Some(u32::from_be_bytes(buffer[13..17].try_into().expect("Error parsing width")));
@@ -143,49 +137,39 @@ pub mod network {
                 }
             }
 
-
             let mut compressed_data = Vec::new();
-            /*fragments.values_mut().for_each(|frag| {
-                compressed_data.append(frag)
-            });*/
             for frag in fragments.values() {
                 compressed_data.extend_from_slice(frag);
             }
 
-            // Logga i primi 2 byte per verificare il formato GZIP
-            if compressed_data.len() >= 2 {
-                println!(
-                    "Header dei dati compressi: {:02X} {:02X}",
-                    compressed_data[0], compressed_data[1]
-                );
-            }
+
 
             let mut decoder = GzDecoder::new(&compressed_data[..]);
             let mut decompressed_data = Vec::new();
-            //  decoder.read_to_end(&mut decompressed_data).expect("Error decompressing data");
             match decoder.read_to_end(&mut decompressed_data) {
                 Ok(_) if !decompressed_data.is_empty() => {
                     if let (Some(w), Some(h)) = (width, height) {
                         *image_buffer.lock().unwrap() =
                             ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &decompressed_data);
+                        *image_ready.lock().unwrap() = true;
                     } else {
-                        eprintln!("Errore: width o height non definiti");
+                        eprintln!("Error: width or height not defined");
                     }
                 }
                 Ok(_) => {
                     eprintln!(
-                        "Decompressione riuscita ma i dati risultano vuoti! Dati compressi: {} byte",
+                        "Decompression successful but data is empty! Compressed data: {} bytes",
                         compressed_data.len()
                     );
-                    continue; // Salta questo frame e attende il successivo
+                    continue; // Skip this frame and wait for the next one
                 }
                 Err(e) => {
                     eprintln!(
-                        "Errore nella decompressione: {:?}, dimensione dati compressi: {} byte",
+                        "Error decompressing: {:?}, compressed data size: {} bytes",
                         e,
                         compressed_data.len()
                     );
-                    continue; // Salta questo frame
+                    continue; // Skip this frame
                 }
             }
         }
@@ -196,5 +180,4 @@ pub mod network {
         let address = format!("{local_ip}:{DEFAULT_PORT}");
         address
     }
-
 }

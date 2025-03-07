@@ -39,6 +39,7 @@ pub mod state{
         socket: Option<Arc<UdpSocket>>,
         addr_temp: (String, String, String, String, String),
         image_buffer: Arc<Mutex<ColorImage>>,
+        new_image_ready: Arc<Mutex<bool>>,
     }
 
     impl StateMachine {
@@ -59,6 +60,7 @@ pub mod state{
                 socket: None,
                 addr_temp: (String::new(), String::new(), String::new(), String::new(), String::new()),
                 image_buffer: Arc::new(Mutex::new(ColorImage::default())),
+                new_image_ready: Arc::new(Mutex::new(false)),
             }
         }
 
@@ -140,7 +142,8 @@ pub mod state{
                         self.socket = Some(Arc::new(socket));
                         let socket = self.socket.clone().unwrap();
                         let buff = self.image_buffer.clone();
-                        self.runtime.spawn(receive_image(socket, buff));
+                        let flag = self.new_image_ready.clone();
+                        self.runtime.spawn(receive_image(socket, buff, flag));
                         self.state = Receiving;
                     }
                 }
@@ -150,8 +153,10 @@ pub mod state{
                     //get image from remote server and display it on screen
                     if !app.keys.key_pressed("PAUSE")
                         && !app.keys.key_pressed("HIDE")
-                        && app.timer.elapsed() >= WAIT_FRAME {
+                        && *self.new_image_ready.lock().unwrap() {
                         app.texture = Some(ctx.load_texture("image_texture", self.image_buffer.lock().unwrap().clone(), TextureOptions::LINEAR));
+                        *self.new_image_ready.lock().unwrap() = false;
+                        println!("elapsed {:?}", app.timer.elapsed());
                         app.timer = Instant::now();
                     }
 
