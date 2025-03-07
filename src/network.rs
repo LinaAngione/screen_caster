@@ -118,12 +118,14 @@ pub mod network {
             let mut buffer = vec![0u8; UDP_MAX_SIZE + 10];
 
             while fragments_num.is_none() || (fragments.len() as u32) < fragments_num.unwrap() {
+                println!("start receaving image");
                 let (len, _) = socket.recv_from(&mut buffer).await.expect("Error receiving data");
 
                 let packet_number = u64::from_be_bytes(buffer[0..8].try_into().expect("Error parsing packet number"));
                 let first = buffer[8];
 
                 if first == 1 {
+                    println!("new frame receaved cleaning mem");
                     // If a new image arrives, discard the previous one
                     fragments.clear();
                     fragments_num = Some(u32::from_be_bytes(buffer[9..13].try_into().expect("Error parsing fragments number")));
@@ -143,6 +145,7 @@ pub mod network {
             }
 
 
+            println!("Decompression start");
 
             let mut decoder = GzDecoder::new(&compressed_data[..]);
             let mut decompressed_data = Vec::new();
