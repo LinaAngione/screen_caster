@@ -5,7 +5,7 @@ pub mod capture {
     use xcap::{Window, XCapError};
     use xcap::Monitor;
 
-    const RESOLUTION_REDUCTION: f64 = 0.8;
+    const RESOLUTION_REDUCTION: f64 = 1.0;
 
     pub fn primary_monitor() -> Result<Monitor, XCapError> {
         match Monitor::all() {
@@ -34,13 +34,7 @@ pub mod capture {
 
     pub fn capture(monitor: &Monitor) -> Result<RgbaImage, XCapError> {
         match monitor.capture_image() {
-            Ok(img) => {
-                let width = (img.width() as f64* RESOLUTION_REDUCTION).ceil() as u32;
-                let height = (img.height() as f64* RESOLUTION_REDUCTION).ceil() as u32;
-                // Use a high-quality filter (Lanczos3) for downscaling :
-                let resized = image::imageops::resize(&img, width, height, FilterType::Nearest);
-                Ok(resized)
-            }
+            Ok(img) => Ok(img),
             Err(e) => {
                 println!("Failed to capture screenshot: {}", e);
                 Err(e)
