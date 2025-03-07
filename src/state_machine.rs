@@ -151,12 +151,11 @@ pub mod state{
                 Receiving => {
 
                     //get image from remote server and display it on screen
-                    if !app.keys.key_pressed("PAUSE")
-                        && !app.keys.key_pressed("HIDE")
-                        && *self.new_image_ready.lock().unwrap() {
+                    if !app.keys.key_pressed("PAUSE") && !app.keys.key_pressed("HIDE") && *self.new_image_ready.lock().unwrap() {
+
                         app.texture = Some(ctx.load_texture("image_texture", self.image_buffer.lock().unwrap().clone(), TextureOptions::LINEAR));
                         *self.new_image_ready.lock().unwrap() = false;
-                        println!("elapsed {:?}", app.timer.elapsed());
+                        //println!("elapsed {:?}", app.timer.elapsed());
                         app.timer = Instant::now();
                     }
 

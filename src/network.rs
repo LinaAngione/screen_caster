@@ -149,6 +149,7 @@ pub mod network {
             match decoder.read_to_end(&mut decompressed_data) {
                 Ok(_) if !decompressed_data.is_empty() => {
                     if let (Some(w), Some(h)) = (width, height) {
+                        println!("Success: {:?} byte", compressed_data.len());
                         *image_buffer.lock().unwrap() =
                             ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &decompressed_data);
                         *image_ready.lock().unwrap() = true;
@@ -164,11 +165,7 @@ pub mod network {
                     continue; // Skip this frame and wait for the next one
                 }
                 Err(e) => {
-                    eprintln!(
-                        "Error decompressing: {:?}, compressed data size: {} bytes",
-                        e,
-                        compressed_data.len()
-                    );
+                    eprintln!("FAIL: {:?} byte", compressed_data.len());
                     continue; // Skip this frame
                 }
             }
