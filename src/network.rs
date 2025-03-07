@@ -11,7 +11,7 @@ pub mod network {
     use tokio::net::UdpSocket;
 
     const DEFAULT_PORT: u16 = 8080;
-    const UDP_MAX_SIZE: usize = 500; // bytes
+    const UDP_MAX_SIZE: usize = 60_000;// bytes
 
     /// Splits the provided data slice at split_point.
     /// If data.len() <= split_point, returns (all_data, empty_vec).
@@ -117,8 +117,8 @@ pub mod network {
             let mut fragments_num: Option<u32> = None;
             let mut buffer = vec![0u8; UDP_MAX_SIZE + 10];
 
+            println!("start receiving image");
             while fragments_num.is_none() || (fragments.len() as u32) < fragments_num.unwrap() {
-                println!("start receaving image");
                 let (len, _) = socket.recv_from(&mut buffer).await.expect("Error receiving data");
 
                 let packet_number = u64::from_be_bytes(buffer[0..8].try_into().expect("Error parsing packet number"));
