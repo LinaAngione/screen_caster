@@ -1,2 +1,7 @@
-/target
-./unused_files/*
+/target/debug
+target/release/.fingerprint
+/target/release/deps
+/target/release/build
+/target/release/examples
+/target/release/incremental
+/unused_files
