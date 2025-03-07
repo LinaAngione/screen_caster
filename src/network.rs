@@ -60,7 +60,7 @@ pub mod network {
         let compressed_data = encoder.finish().expect("Error finishing encoder");
 
         // Conversion to bytes to be sent in the UDP packet
-        let mut image_id: u32 = img_id;                 // 4 bytes when converted
+        let image_id: u32 = img_id;                 // 4 bytes when converted
         let mut frag_id: u32 = 0;                       // 4 bytes
         let width_bytes = width.to_be_bytes();   // 4 bytes
         let height_bytes = height.to_be_bytes(); // 4 bytes
@@ -139,10 +139,11 @@ pub mod network {
         }
     }
 
-    pub async fn receive_image(socket: Arc<UdpSocket>, image_buffer: Arc<std::sync::Mutex<ColorImage>>, image_ready: Arc<std::sync::Mutex<bool>>) {
+    pub async fn receive_image(socket: Arc<UdpSocket>, image_buffer: Arc<std::sync::Mutex<ColorImage>>, image_ready: Arc<std::sync::Mutex<bool>>, server_addr: String) {
 
         let mut buffer = vec![0u8; UDP_MAX_SIZE + 10];
-        let mut max_coexisting_imgs = 20;
+        let mut imgs_size = 20;
+        let imgs_max_size = 160;
         let mut imgs:BTreeMap<u32, FragmentsHandler> = BTreeMap::new();
         let mut frag_ready;
         let mut height_ready = 0;
@@ -164,9 +165,17 @@ pub mod network {
                 if !imgs.contains_key(&img_id) {    //new image arrived
                     println!("New image arrived with id {}", img_id);
 
-                    if imgs.len() >= max_coexisting_imgs {
+                    if imgs.len() >= imgs_size {
                         imgs.pop_first();
-                        max_coexisting_imgs *= 2;
+                        imgs_size *= 2;
+                        println!("Image buffer size incremented to {}", imgs_size);
+                        if imgs_size >= imgs_max_size {
+                            println!("limit reached resetting and asking for lower res");
+                            //todo ask for lower resolution
+                            socket.send_to("LOWER RES".as_bytes(), server_addr.clone()).await.expect("Error sending data");
+                            imgs_size = 20;
+                            imgs.clear();
+                        }
                     }
 
                     let frag_num = u32::from_be_bytes(buffer[8..12].try_into().expect("Error parsing fragments number"));
@@ -226,12 +235,17 @@ pub mod network {
                     );
                     continue; // Skip this frame and wait for the next one
                 }
-                Err(e) => {
+                Err(_e) => {
                     eprintln!("FAIL: {:?} byte", compressed_data.len());
                     continue; // Skip this frame
                 }
             }
         }
+    }
+
+    pub async fn client_msg(socket: Arc<UdpSocket>) {
+        let mut buf = [0; 100];
+        socket.recv_from(&mut buf).await.expect("Error receiving data");
     }
 
     pub fn get_address() -> String {

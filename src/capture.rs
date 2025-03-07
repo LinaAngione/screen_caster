@@ -1,11 +1,8 @@
 pub mod capture {
     use egui::{pos2, ColorImage};
-    use image::imageops::FilterType;
     use xcap::image::{RgbaImage};
     use xcap::{Window, XCapError};
     use xcap::Monitor;
-
-    const RESOLUTION_REDUCTION: f64 = 1.0;
 
     pub fn primary_monitor() -> Result<Monitor, XCapError> {
         match Monitor::all() {
@@ -32,9 +29,16 @@ pub mod capture {
         }
     }
 
-    pub fn capture(monitor: &Monitor) -> Result<RgbaImage, XCapError> {
+    pub fn capture(monitor: &Monitor, scale: f32) -> Result<RgbaImage, XCapError> {
         match monitor.capture_image() {
-            Ok(img) => Ok(img),
+            Ok(img) => {
+                if scale < 1.0 {
+                    Ok(resize_rgba_image(&img, scale))
+                }
+                else {
+                    Ok(img)
+                }
+            },
             Err(e) => {
                 println!("Failed to capture screenshot: {}", e);
                 Err(e)
@@ -130,12 +134,32 @@ pub mod capture {
     pub fn screenshot_monitors() -> Vec<ColorImage> {
         let mut screenshots = Vec::new();
         for m in get_monitors() {
-            if let Ok(preview) = capture(&m) {
+            if let Ok(preview) = capture(&m, 0.6) {
                 screenshots.push(ColorImage::from_rgba_unmultiplied(
                     [preview.width() as usize, preview.height() as usize], preview.as_raw()));
             }
         }
         screenshots
+    }
+
+    fn resize_rgba_image(image: &RgbaImage, scale: f32) -> RgbaImage {
+        let old_w = image.width();
+        let old_h = image.height();
+        let new_w = ((old_w as f32) * scale).round() as u32;
+        let new_h = ((old_h as f32) * scale).round() as u32;
+        let mut new_image = RgbaImage::new(new_w, new_h);
+
+        for y in 0..new_h {
+            for x in 0..new_w {
+                // Map the coordinate in the new image back to the original image using nearest neighbor
+                let orig_x = (((x as f32) / scale).floor() as u32).min(old_w - 1);
+                let orig_y = (((y as f32) / scale).floor() as u32).min(old_h - 1);
+                let pixel = *image.get_pixel(orig_x, orig_y);
+                new_image.put_pixel(x, y, pixel);
+            }
+        }
+
+        new_image
     }
 
 }

@@ -41,6 +41,8 @@ pub mod state{
         image_buffer: Arc<Mutex<ColorImage>>,
         new_image_ready: Arc<Mutex<bool>>,
         img_id: u32,
+        client_msg_handle: Option<JoinHandle<()>>,
+        resolution: f32,
     }
 
     impl StateMachine {
@@ -63,6 +65,8 @@ pub mod state{
                 image_buffer: Arc::new(Mutex::new(ColorImage::default())),
                 new_image_ready: Arc::new(Mutex::new(false)),
                 img_id: 0,
+                client_msg_handle: None,
+                resolution: 1.0,
             }
         }
 
@@ -96,18 +100,32 @@ pub mod state{
 
                 Sending => {
 
+                    //dynamic resolution handling
+                    if self.client_msg_handle.is_none() {
+                        let socket = self.socket.clone().unwrap();
+                        self.client_msg_handle = Some(self.runtime.spawn(client_msg(socket)));
+                    }
+                    if self.client_msg_handle.as_ref().unwrap().is_finished() {
+                        println!("Lowering resolution");
+                        self.resolution -= 0.2;
+                        self.client_msg_handle = None;
+                    }
+
+
                     if !app.keys.key_pressed("PAUSE")
                         && !app.keys.key_pressed("HIDE")
                         && app.timer.elapsed() >= WAIT_FRAME {
 
                         //capture, display and send screen image
-                        if let Ok(img) = capture(&app.monitor) {
+                        if let Ok(img) = capture(&app.monitor, self.resolution) {
                             //from rgba to ColorImage (compatible with app.texture)
                             let mut color_img = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
                             //crop image if necessary
                             if let Some(rect) = app.crop {
                                 color_img = crop_color_image(&color_img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
                             }
+
+
                             //set image as texture
                             app.texture = Some(ctx.load_texture("image_texture", color_img.clone(), TextureOptions::LINEAR));
 
@@ -147,7 +165,8 @@ pub mod state{
                         let socket = self.socket.clone().unwrap();
                         let buff = self.image_buffer.clone();
                         let flag = self.new_image_ready.clone();
-                        self.runtime.spawn(receive_image(socket, buff, flag));
+                        let server_addr = self.server_address.clone();
+                        self.runtime.spawn(receive_image(socket, buff, flag, server_addr));
                         self.state = Receiving;
                     }
                 }
