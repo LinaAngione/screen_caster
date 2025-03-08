@@ -198,7 +198,7 @@ pub mod state{
                         self.cnt = 0;
                     }
                     
-                    self.state = monitor_selection_ui(ctx, app, app.monitor_preview.clone());
+                    self.state = monitor_selection_ui(ctx, app, app.monitor_preview.clone(), self.socket.is_some());
                 }
 
                 PortionSelection => {

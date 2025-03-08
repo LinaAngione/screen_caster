@@ -128,7 +128,7 @@ pub mod ui {
         next_state
     }
 
-    pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>) -> State {
+    pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>, socket_is_some: bool) -> State {
         let mut next_state = MonitorSelection;
 
         egui::TopBottomPanel::top("title")
@@ -167,10 +167,14 @@ pub mod ui {
                     let scale_y = available[1] / tex_size_f32.1;
                     let scale = scale_x.min(scale_y);
                     let scaled_size = (tex_size_f32.0 * scale / n, tex_size_f32.1 * scale / n);
-                    if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked() {
+                    if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked() && !socket_is_some {
                         app.monitor = get_monitors().into_iter().nth(cnt).unwrap();
                         next_state = SetSocket;
-                    };
+                    }
+                    else if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked() && socket_is_some {
+                        app.monitor = get_monitors().into_iter().nth(cnt).unwrap();
+                        next_state = Sending;
+                    }
                     cnt += 1;
                 }
             })
