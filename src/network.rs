@@ -9,6 +9,7 @@ pub mod network {
     use flate2::read::GzDecoder;
     use flate2::write::GzEncoder;
     use tokio::net::UdpSocket;
+    use crate::state_machine::state::{DELTA_RES, RESOLUTION_LOW_LIMIT};
 
     const DEFAULT_PORT: u16 = 8080;
     const UDP_MAX_SIZE: usize = 30_000;// bytes
@@ -154,6 +155,7 @@ pub mod network {
 
             frag_ready = None;
             id_ready = None;
+            let mut current_resolution = 1.0;
 
             while frag_ready.is_none() {
                 let (len, _) = socket.recv_from(&mut buffer).await.expect("Error receiving data");
@@ -167,9 +169,10 @@ pub mod network {
                         imgs.pop_first();
                         imgs_size *= 2;
                         println!("Image buffer size incremented to {}", imgs_size);
-                        if imgs_size >= imgs_max_size {
+                        if imgs_size >= imgs_max_size && current_resolution > RESOLUTION_LOW_LIMIT {
                             println!("limit reached resetting and asking for lower res");
                             socket.send_to(LOW_RES_CODE, server_addr.clone()).await.expect("Error sending data");
+                            current_resolution -= DELTA_RES;
                             imgs_size = 20;
                             imgs.clear();
                         }

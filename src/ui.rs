@@ -29,7 +29,7 @@ pub mod ui {
                 let visual = ui.visuals_mut();
                 visual.widgets.active.weak_bg_fill = Color32::LIGHT_GREEN;
                 if ui.add(Button::new("STREAM")).clicked() {
-                    next_state = SetSocket
+                    next_state = MonitorSelection
                 }
                 ui.add_space(8.0);
                 if ui.add(Button::new("VIEW")).clicked() {
@@ -169,7 +169,7 @@ pub mod ui {
                     let scaled_size = (tex_size_f32.0 * scale / n, tex_size_f32.1 * scale / n);
                     if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked() {
                         app.monitor = get_monitors().into_iter().nth(cnt).unwrap();
-                        next_state = Sending;
+                        next_state = SetSocket;
                     };
                     cnt += 1;
                 }

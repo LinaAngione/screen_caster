@@ -12,6 +12,9 @@ pub mod state{
     use tokio::runtime::Runtime;
     use tokio::task::JoinHandle;
 
+    pub const RESOLUTION_LOW_LIMIT:f32 = 0.4;
+    pub const DELTA_RES:f32 = 0.2;
+
     #[derive(Ord, PartialOrd, Eq, PartialEq, Clone)]
     pub enum State
     {
@@ -105,9 +108,9 @@ pub mod state{
                         let socket = self.socket.clone().unwrap();
                         self.client_msg_handle = Some(self.runtime.spawn(client_msg(socket)));
                     }
-                    if self.client_msg_handle.as_ref().unwrap().is_finished() && self.resolution > 0.4 {
+                    if self.client_msg_handle.as_ref().unwrap().is_finished() && self.resolution > RESOLUTION_LOW_LIMIT {
                         println!("Lowering resolution");
-                        self.resolution -= 0.2;
+                        self.resolution -= DELTA_RES;
                         self.client_msg_handle = None;
                     }
 
