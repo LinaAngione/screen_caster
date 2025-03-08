@@ -105,7 +105,7 @@ pub mod state{
                         let socket = self.socket.clone().unwrap();
                         self.client_msg_handle = Some(self.runtime.spawn(client_msg(socket)));
                     }
-                    if self.client_msg_handle.as_ref().unwrap().is_finished() {
+                    if self.client_msg_handle.as_ref().unwrap().is_finished() && self.resolution > 0.4 {
                         println!("Lowering resolution");
                         self.resolution -= 0.2;
                         self.client_msg_handle = None;

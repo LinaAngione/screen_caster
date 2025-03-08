@@ -11,7 +11,7 @@ pub mod network {
     use tokio::net::UdpSocket;
 
     const DEFAULT_PORT: u16 = 8080;
-    const UDP_MAX_SIZE: usize = 60_000;// bytes
+    const UDP_MAX_SIZE: usize = 30_000;// bytes
     const LOW_RES_CODE: &[u8; 1] = &[0];
 
     /// Splits the provided data slice at split_point.
