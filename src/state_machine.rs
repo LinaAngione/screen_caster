@@ -1,19 +1,21 @@
 pub mod state{
+    use std::mem;
     use crate::capture::capture::{capture, crop_color_image, screenshot_monitors};
     use crate::network::network::*;
     use crate::state_machine::state::State::*;
-    use crate::ui::ui::{key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, write_ip_ui};
+    use crate::ui::ui::{key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, set_socket_ui, waiting_viewers_ui, write_ip_ui};
     use crate::{MyApp, FRAMERATE, WAIT_FRAME};
     use eframe::epaint::textures::TextureOptions;
     use eframe::epaint::ColorImage;
     use std::sync::{Arc, Mutex};
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
     use tokio::net::UdpSocket;
     use tokio::runtime::Runtime;
     use tokio::task::JoinHandle;
+    use tokio::time::timeout;
+    use crate::quality::quality::Quality;
 
-    pub const RESOLUTION_LOW_LIMIT:f32 = 0.4;
-    pub const DELTA_RES:f32 = 0.2;
+    pub const CLOSE_CONNECTION_CODE: u8 = 22;
 
     #[derive(Ord, PartialOrd, Eq, PartialEq, Clone)]
     pub enum State
@@ -25,27 +27,69 @@ pub mod state{
         PortionSelection,
         KeysCustomization,
         SetSocket,
-        SetConnection,
+        ClientSideConnection,
+        ServerSideConnection,
+    }
+
+    #[derive(Clone)]
+    pub struct Client {
+        address: String,
+        quality: Quality,
+    }
+
+    impl Client {
+        pub fn new (address: String) -> Self {
+            Client {
+                address,
+                quality: Quality::HIGH,
+            }
+        }
+
+        pub fn get_quality(&self) -> Quality {
+            self.quality.clone()
+        }
+
+        pub fn get_address(&self) -> String {
+            self.address.clone()
+        }
+
+        pub fn default() -> Self {
+            Client {
+                address: "missing address".to_string(),
+                quality: Quality::HIGH,
+            }
+        }
+
+        pub fn is_client(&self) -> bool {
+            if self.address == "missing address".to_string() {
+                false
+            }
+            else {
+                true
+            }
+        }
     }
 
     pub struct StateMachine {
         state: State,
         previous_state: State,
-        cnt: usize,
-        main_menu_img_loaded: bool,
-        handle: Option<JoinHandle<(UdpSocket, String)>>,
+        monitor_count: usize,
+        udp_socket_handle: Option<JoinHandle<UdpSocket>>,
         runtime: Runtime,
         pending_auto_advance: Option<egui::Id>, //to move to next box while inserting ip address
-        is_server: bool,
         server_address: String,
-        client_address: String,
+        client: Client,                         //used by client to represent itself
+        clients: Vec<Client>,                   //used by server to keep track of clients connected
+        clients_requested: usize,
+        client_address_handle: Vec<JoinHandle<String>>,
         socket: Option<Arc<UdpSocket>>,
         addr_temp: (String, String, String, String, String),
         image_buffer: Arc<Mutex<ColorImage>>,
         new_image_ready: Arc<Mutex<bool>>,
         img_id: u32,
-        client_msg_handle: Option<JoinHandle<()>>,
-        resolution: f32,
+        client_msg_handle: Option<JoinHandle<(u8, String)>>,
+        server_socket_ready: bool,
+        receive_image_handle: Option<JoinHandle<()>>,
     }
 
     impl StateMachine {
@@ -55,21 +99,23 @@ pub mod state{
             StateMachine{
                 state: MainMenu,
                 previous_state: MainMenu,
-                cnt: 0,   
-                main_menu_img_loaded: false,
-                handle: None,
+                monitor_count: 0,
+                udp_socket_handle: None,
                 runtime,
                 pending_auto_advance: None,
-                is_server: false,
                 server_address: get_address(),
-                client_address: String::new(),
+                client: Client::default(),
+                clients: Vec::new(),
+                clients_requested: 1,
+                client_address_handle: Vec::new(),
                 socket: None,
                 addr_temp: (String::new(), String::new(), String::new(), String::new(), String::new()),
                 image_buffer: Arc::new(Mutex::new(ColorImage::default())),
                 new_image_ready: Arc::new(Mutex::new(false)),
                 img_id: 0,
                 client_msg_handle: None,
-                resolution: 1.0,
+                server_socket_ready: false,
+                receive_image_handle: None,
             }
         }
 
@@ -79,25 +125,54 @@ pub mod state{
             match &self.state {
 
                 MainMenu => {
-                    if !self.main_menu_img_loaded {
-                        app.texture = Some(ctx.load_texture("image_texture", app.main_menu_img.as_ref().unwrap().clone(), TextureOptions::LINEAR));
-                        self.main_menu_img_loaded = true; //reset on change
-                    }
-                    
-                    self.state = main_menu_ui(ctx, app);
+                    self.state = main_menu_ui(ctx);
                 }
 
                 SetSocket => {
-                    self.is_server = true;
-                    if self.handle.is_none() {
-                        self.handle = Some(self.runtime.spawn(async_establish_connection_server_side(self.server_address.clone())));
+                    if self.server_socket_ready == false {
+                        self.server_address = get_address();
+                        if self.udp_socket_handle.is_none() {
+                            self.udp_socket_handle = Some(self.runtime.spawn(async_set_socket(self.server_address.clone())));
+                        }
+                        else if self.udp_socket_handle.as_ref().unwrap().is_finished(){
+                            let handle = self.udp_socket_handle.take().unwrap();
+                            let socket = self.runtime.block_on(async { handle.await.expect("Error establishing connection") });
+                            self.socket = Some(Arc::new(socket));
+                            self.server_socket_ready = true;
+                        }
                     }
-                    else if self.handle.as_ref().unwrap().is_finished(){
-                        let handle = self.handle.take().unwrap();
-                        let (socket, address) = self.runtime.block_on(async { handle.await.expect("Error establishing connection") });
-                        self.socket = Some(Arc::new(socket));
-                        self.client_address = address;
+                    self.state = set_socket_ui(ctx, self.server_socket_ready);
+                }
+
+                ServerSideConnection => {
+                    //need to add a thread to connect a client
+                    if self.clients_requested > self.clients.len() + self.client_address_handle.len() {
+                        println!("New client slot");
+                        let socket = self.socket.clone().unwrap();
+                        self.client_address_handle.push(self.runtime.spawn(async_establish_connection_server_side(socket)));
+                    }
+                    for i in 0..self.client_address_handle.len() {
+                        if self.client_address_handle[i].is_finished() {
+                            let h = self.client_address_handle.swap_remove(i);
+                            let address = self.runtime.block_on(async {h.await.expect("Error establishing connection")});
+                            self.clients.push(Client::new(address));
+                            println!("Client connected");
+                        }
+                    }
+
+                    if self.clients.len() >= self.clients_requested {
                         self.state = Sending;
+                    }
+
+                    if waiting_viewers_ui(ctx, &mut self.clients_requested, &self.clients) == MainMenu {
+                        self.state = MainMenu;
+                        //remove pending connection attempts
+                        for h in &self.client_address_handle {
+                            h.abort();
+                        }
+                        self.client_address_handle.clear();
+                        self.socket = None;
+                        self.udp_socket_handle = None;
                     }
                 }
 
@@ -108,19 +183,35 @@ pub mod state{
                         let socket = self.socket.clone().unwrap();
                         self.client_msg_handle = Some(self.runtime.spawn(client_msg(socket)));
                     }
-                    if self.client_msg_handle.as_ref().unwrap().is_finished() && self.resolution > RESOLUTION_LOW_LIMIT {
-                        println!("Lowering resolution");
-                        self.resolution -= DELTA_RES;
+
+                    if self.client_msg_handle.as_ref().unwrap().is_finished() {
+                        let h = mem::take(&mut self.client_msg_handle).unwrap();
+                        let tuple = self.runtime.block_on(async {
+                            match timeout(Duration::from_millis(10), h).await {
+                                Ok(Ok(result)) => Some(result),
+                                _ => {
+                                    None
+                                },
+                            }
+                        });
+                        if let Some(tuple) = tuple {
+                            let (quality, address) = tuple;
+                            if quality == CLOSE_CONNECTION_CODE {
+                                self.clients.retain(|c| {c.address != address});
+                            }
+                            else if let Some(c) = self.clients.iter_mut().find(|c| {*c.address == address}){
+                                c.quality = Quality::from(quality);
+                            }
+                        }
                         self.client_msg_handle = None;
                     }
-
 
                     if !app.keys.key_pressed("PAUSE")
                         && !app.keys.key_pressed("HIDE")
                         && app.timer.elapsed() >= WAIT_FRAME {
 
                         //capture, display and send screen image
-                        if let Ok(img) = capture(&app.monitor, self.resolution) {
+                        if let Ok(img) = capture(&app.monitor) {
                             //from rgba to ColorImage (compatible with app.texture)
                             let mut color_img = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
                             //crop image if necessary
@@ -136,13 +227,13 @@ pub mod state{
                             app.timer = Instant::now();
 
                             let socket = self.socket.clone().unwrap();
-                            let client_addr = self.client_address.clone();
+                            let clients = self.clients.clone();
                             let img_id = self.img_id;
                             self.img_id += 1;
 
                             // Spawn an asynchronous task to send the image to the peer.
                             self.runtime.spawn(async move {
-                                if let Err(e) = send_image(color_img, socket, client_addr, img_id).await {
+                                if let Err(e) = send_image(color_img, socket, clients, img_id).await {
                                     eprintln!("Error sending image: {}", e);
                                 }
                             });
@@ -151,31 +242,43 @@ pub mod state{
 
                     //UI HANDLER
                     self.state = sender_ui(ctx, app);
+                    if self.clients.is_empty() {
+                        self.state = MainMenu;
+                    }
                 }
 
-                SetConnection => {
-                    let server_address = write_ip_ui(ctx, app, &mut self.addr_temp);
-                    if self.handle.is_none() {
+                ClientSideConnection => {
+                    let (server_address, abort_to_main_menu) = write_ip_ui(ctx, app, &mut self.addr_temp);
+                    if self.udp_socket_handle.is_none() {
                         if server_address.is_some() {
                             self.server_address = server_address.unwrap();
-                            self.handle = Some(self.runtime.spawn(async_establish_connection_client_side(self.server_address.clone())));
+                            self.udp_socket_handle = Some(self.runtime.spawn(async_establish_connection_client_side(self.server_address.clone())));
                         }
                     }
-                    else if self.handle.as_ref().unwrap().is_finished(){
-                        let handle = self.handle.take().unwrap();
-                        let (socket, _) = self.runtime.block_on(async { handle.await.expect("Error establishing connection") });
+                    else if self.udp_socket_handle.as_ref().unwrap().is_finished(){
+                        let handle = self.udp_socket_handle.take().unwrap();
+                        let socket = self.runtime.block_on(async { handle.await.expect("Error establishing connection") });
+                        self.client.address = socket.local_addr().unwrap().to_string();
                         self.socket = Some(Arc::new(socket));
                         let socket = self.socket.clone().unwrap();
                         let buff = self.image_buffer.clone();
                         let flag = self.new_image_ready.clone();
                         let server_addr = self.server_address.clone();
-                        self.runtime.spawn(receive_image(socket, buff, flag, server_addr));
+                        self.receive_image_handle = Some(self.runtime.spawn(receive_image(socket, buff, flag, server_addr)));
                         self.state = Receiving;
+                    }
+
+                    if abort_to_main_menu {
+                        self.server_address = "".to_string();
+                        self.udp_socket_handle = None;
+                        self.state = MainMenu;
+                        if self.receive_image_handle.is_some() {
+                            self.receive_image_handle.take().unwrap().abort();
+                        }
                     }
                 }
 
                 Receiving => {
-
                     //get image from remote server and display it on screen
                     if !app.keys.key_pressed("PAUSE") && !app.keys.key_pressed("HIDE") && *self.new_image_ready.lock().unwrap() {
 
@@ -190,19 +293,19 @@ pub mod state{
                 }
 
                 MonitorSelection => {
-                    self.cnt +=1;
+                    self.monitor_count +=1;
                     
                     //make screenshot of each monitor every second to show a preview
-                    if self.cnt%FRAMERATE == 0 {
+                    if self.monitor_count %FRAMERATE == 0 {
                         app.monitor_preview = screenshot_monitors();
-                        self.cnt = 0;
+                        self.monitor_count = 0;
                     }
                     
                     self.state = monitor_selection_ui(ctx, app, app.monitor_preview.clone(), self.socket.is_some());
                 }
 
                 PortionSelection => {
-                    self.state = portion_selection_ui(ctx, app);
+                    self.state = portion_selection_ui(ctx, app, );
                 }
 
                 KeysCustomization => {
@@ -221,10 +324,10 @@ pub mod state{
         }
 
         fn on_state_change(&mut self, app: &mut MyApp) {
-            self.main_menu_img_loaded = false;
-            self.cnt = 0;
+            self.monitor_count = 0;
             app.keys.key_reset_all();
             self.pending_auto_advance = None;
+            self.server_socket_ready = false;
         }
 
         pub fn get_pending_auto_advance(&mut self) -> Option<egui::Id> {
@@ -233,9 +336,19 @@ pub mod state{
         pub fn set_pending_auto_advance(&mut self, pending_auto_advance: Option<egui::Id>) {
             self.pending_auto_advance = pending_auto_advance;
         }
-        pub fn is_server(&self) -> bool {
-            self.is_server
+    }
+
+
+    impl Drop for StateMachine {
+        fn drop(&mut self) {
+            //client signal to server its disconnection
+            if self.client.is_client() {
+                let socket = self.socket.clone().unwrap();
+                let server_addr = self.server_address.clone();
+                self.runtime.block_on(async { async_client_close_connection(socket, server_addr).await })
+            };
         }
     }
+
 
 }

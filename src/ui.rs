@@ -1,25 +1,18 @@
 pub mod ui {
     use crate::capture::capture::get_monitors;
-    use crate::state_machine::state::State;
+    use crate::state_machine::state::{Client, State};
     use crate::state_machine::state::State::*;
     use crate::{MouseDragHandler, MyApp};
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
-    use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, Stroke};
+    use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
+    use crate::network::network::MAX_CLIENTS;
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 85.0;
 
-    pub fn main_menu_ui(ctx: &Context, app: &mut MyApp) -> State {
+    pub fn main_menu_ui(ctx: &Context) -> State {
         let mut next_state = MainMenu;
-
-        egui::TopBottomPanel::top("title")
-            .exact_height(TOP_PANEL_HEIGHT)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.add_space(8.0);
-                ui.heading("STREAM CONTROL");
-            });
 
         egui::SidePanel::left("buttons")
             .exact_width(SIDE_PANEL_WIDTH)
@@ -33,7 +26,7 @@ pub mod ui {
                 }
                 ui.add_space(8.0);
                 if ui.add(Button::new("VIEW")).clicked() {
-                    next_state = SetConnection
+                    next_state = ClientSideConnection
                 }
                 ui.add_space(8.0);
                 if ui.add(Button::new("CHANGE\nHOTKEYS")).clicked() {
@@ -41,9 +34,16 @@ pub mod ui {
                 }
             });
 
-        video_ui(ctx, app);
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.heading(RichText::new(" EASY STREAM").size(ui.available_width() * 0.13))
+
+            })
+        });
+
         next_state
     }
+
 
     pub fn sender_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = Sending;
@@ -72,11 +72,6 @@ pub mod ui {
                 ui.add_space(8.0);
                 if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
                     app.crop = None;
-                }
-                ui.add_space(8.0);
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
-                if ui.add(Button::new("BACK")).clicked() {
-                    next_state = MonitorSelection;
                 }
                 ui.add_space(8.0);
                 if ui.add(Button::new("MAIN MENU")).clicked() {
@@ -110,7 +105,7 @@ pub mod ui {
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
                 if ui.add(Button::new("RESIZE")).clicked() {
                     app.drag = MouseDragHandler::default();
-                    next_state = State::PortionSelection;
+                    next_state = PortionSelection;
                 }
                 ui.add_space(8.0);
                 if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
@@ -167,13 +162,14 @@ pub mod ui {
                     let scale_y = available[1] / tex_size_f32.1;
                     let scale = scale_x.min(scale_y);
                     let scaled_size = (tex_size_f32.0 * scale / n, tex_size_f32.1 * scale / n);
-                    if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked() && !socket_is_some {
+                    if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked(){
                         app.monitor = get_monitors().into_iter().nth(cnt).unwrap();
-                        next_state = SetSocket;
-                    }
-                    else if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked() && socket_is_some {
-                        app.monitor = get_monitors().into_iter().nth(cnt).unwrap();
-                        next_state = Sending;
+                        if socket_is_some {
+                            next_state = Sending;
+                        }
+                        else {
+                            next_state = SetSocket;
+                        }
                     }
                     cnt += 1;
                 }
@@ -191,10 +187,6 @@ pub mod ui {
             .show(ctx, |ui| {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.add_space(1.0);
-                    if ui.add(Button::new("BACK")).clicked(){
-                        next_state = Sending;
-                    };
                     ui.add_space(2.0);
                     ui.heading("RESIZE AREA SHOWN");
                 });
@@ -272,12 +264,8 @@ pub mod ui {
                                 if x2 - x1 > 5.0 && y2 - y1 > 5.0 {
                                     app.crop = Some(Rect::from_min_max(Pos2::new(x1, y1), Pos2::new(x2, y2)));
                                 }
-                                if app.state_machine.is_server(){
-                                    next_state = Sending;
-                                }
-                                else {
-                                    next_state = Receiving;
-                                }
+                                next_state = Sending;
+
                             }
                         }
                     });
@@ -317,7 +305,7 @@ pub mod ui {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.add_space(1.0);
-                    if ui.add(Button::new("BACK")).clicked() {
+                    if ui.add(Button::new("MAIN MENU")).clicked() {
                         next_state = MainMenu;
                     };
                     ui.add_space(2.0);
@@ -427,10 +415,11 @@ pub mod ui {
     /// - Non-digit characters are filtered out.
     /// - When a segment reaches 3 digits, auto-advance is scheduled for the next frame.
     /// - When "ENTER" is clicked, leading zeros are removed from each segment.
-    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String)) -> Option<String> {
+    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String)) -> (Option<String>, bool) {
         let mut inserted_addr = None;
-        let mut next_state = SetSocket;
         app.keys.update_keys_on_press(ctx);
+
+        let mut abort = false;
 
         // Top panel with title and subtitle.
         egui::TopBottomPanel::top("title")
@@ -447,12 +436,12 @@ pub mod ui {
             .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.visuals_mut().widgets.active.weak_bg_fill = egui::Color32::YELLOW;
+                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
                 ui.add_space(8.0);
-                ui.visuals_mut().widgets.active.weak_bg_fill = egui::Color32::RED;
+                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
                 ui.add_space(8.0);
                 if ui.add(Button::new("MAIN MENU")).clicked() {
-                    next_state = MainMenu;
+                    abort = true;
                 }
             });
 
@@ -569,15 +558,116 @@ pub mod ui {
                         addr.1 = remove_leading_zeros(&addr.1);
                         addr.2 = remove_leading_zeros(&addr.2);
                         addr.3 = remove_leading_zeros(&addr.3);
-                        next_state = Sending;
-
                         inserted_addr = Some(format!("{}.{}.{}.{}:{}", addr.0, addr.1, addr.2, addr.3, addr.4));
                     }
                 })
             });
         });
-        inserted_addr
+        (inserted_addr, abort)
     }
+
+
+    pub fn waiting_viewers_ui(ctx: &Context, viewers_num: &mut usize, connected: &Vec<Client>) -> State {
+
+        let mut next_state = ServerSideConnection;
+
+        // Top panel with title and subtitle.
+        egui::TopBottomPanel::top("title")
+            .exact_height(TOP_PANEL_HEIGHT + 30.0) // Increased height for two lines.
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.add_space(8.0);
+                ui.heading("CONNECTING TO VIEWERS");
+                ui.add_space(4.0);
+                ui.label("Wait for viewers to log in");
+            });
+
+        egui::SidePanel::left("buttons")
+            .exact_width(SIDE_PANEL_WIDTH)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
+                ui.add_space(8.0);
+                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
+                ui.add_space(8.0);
+                if ui.add(Button::new("MAIN MENU")).clicked() {
+                    next_state = MainMenu;
+                }
+            });
+
+        // Central panel with "Add Viewer" button.
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.add_space(16.0);
+            for i in 0..*viewers_num {
+                if let Some(address) = connected.iter().nth(i) {
+                    ui.label(format!("connected to {}", address.get_address()));
+                    ui.add_space(8.0);
+                }
+                else {
+                    ui.label("waiting ...");
+                    ui.add_space(8.0);
+                }
+            }
+            ui.add_space(8.0);
+            if ui.button("Add Viewer").clicked() && *viewers_num < MAX_CLIENTS {
+                *viewers_num += 1;
+            }
+            ui.add_space(8.0);
+            if ui.button("Remove Viewer").clicked() && *viewers_num > 1 {
+                *viewers_num -= 1;
+            }
+        });
+
+        next_state
+    }
+
+    pub fn set_socket_ui(ctx: &Context, ready: bool) -> State {
+
+        let mut next_state = SetSocket;
+
+        // Top panel with title and subtitle.
+        egui::TopBottomPanel::top("title")
+            .exact_height(TOP_PANEL_HEIGHT + 30.0) // Increased height for two lines.
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.add_space(8.0);
+                ui.heading("SETTING UP SERVER");
+                ui.add_space(4.0);
+                ui.label("Please wait for server to set up");
+            });
+
+        egui::SidePanel::left("buttons")
+            .exact_width(SIDE_PANEL_WIDTH)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
+                ui.add_space(8.0);
+                if ui.add(Button::new("MAIN MENU")).clicked() {
+                    next_state = MainMenu;
+                }
+            });
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.add_space(16.0);
+            if ready {
+                ui.heading("SERVER READY");
+                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
+                ui.add_space(8.0);
+                if ui.add(Button::new("CONTINUE")).clicked() {
+                    next_state = ServerSideConnection;
+                }
+            }
+            else {
+                ui.heading("Waiting for server set up ...");
+            }
+
+        });
+
+
+
+        next_state
+    }
+
 
 
 }

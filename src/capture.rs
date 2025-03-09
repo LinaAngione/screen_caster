@@ -1,5 +1,6 @@
 pub mod capture {
     use egui::{pos2, ColorImage};
+    use image::Rgba;
     use xcap::image::{RgbaImage};
     use xcap::{Window, XCapError};
     use xcap::Monitor;
@@ -29,15 +30,10 @@ pub mod capture {
         }
     }
 
-    pub fn capture(monitor: &Monitor, scale: f32) -> Result<RgbaImage, XCapError> {
+    pub fn capture(monitor: &Monitor) -> Result<RgbaImage, XCapError> {
         match monitor.capture_image() {
             Ok(img) => {
-                if scale < 1.0 {
-                    Ok(resize_rgba_image(&img, scale))
-                }
-                else {
-                    Ok(img)
-                }
+                Ok(img)
             },
             Err(e) => {
                 println!("Failed to capture screenshot: {}", e);
@@ -121,6 +117,7 @@ pub mod capture {
     }
 
 
+    #[allow(dead_code)]
     pub fn image_from_path(path: &str) -> Option<ColorImage>{
         if let Ok(image) = image::open(path) {
             let size = [image.width() as usize, image.height() as usize];
@@ -134,7 +131,7 @@ pub mod capture {
     pub fn screenshot_monitors() -> Vec<ColorImage> {
         let mut screenshots = Vec::new();
         for m in get_monitors() {
-            if let Ok(preview) = capture(&m, 0.6) {
+            if let Ok(preview) = capture(&m) {
                 screenshots.push(ColorImage::from_rgba_unmultiplied(
                     [preview.width() as usize, preview.height() as usize], preview.as_raw()));
             }
@@ -142,25 +139,26 @@ pub mod capture {
         screenshots
     }
 
-    fn resize_rgba_image(image: &RgbaImage, scale: f32) -> RgbaImage {
-        let old_w = image.width();
-        let old_h = image.height();
-        let new_w = ((old_w as f32) * scale).round() as u32;
-        let new_h = ((old_h as f32) * scale).round() as u32;
-        let mut new_image = RgbaImage::new(new_w, new_h);
+     pub fn resize_rgba_image(image: &ColorImage, quality: f32) -> RgbaImage {
+         let old_w = image.size[0];
+         let old_h = image.size[1];
+         let new_w = ((old_w as f32) * quality).round() as u32;
+         let new_h = ((old_h as f32) * quality).round() as u32;
+         let mut new_image = RgbaImage::new(new_w, new_h);
+         for y in 0..new_h {
+             for x in 0..new_w {
+                 // Map the coordinate in the new image back to the original image using nearest neighbor.
+                 let orig_x = (((x as f32) / quality).floor() as usize).min(old_w - 1);
+                 let orig_y = (((y as f32) / quality).floor() as usize).min(old_h - 1);
+                 let index = orig_y * old_w + orig_x;
+                 let color32 = image.pixels[index];
+                 let pixel = Rgba(color32.to_array());
+                 new_image.put_pixel(x, y, pixel);
+             }
+         }
+         new_image
+     }
 
-        for y in 0..new_h {
-            for x in 0..new_w {
-                // Map the coordinate in the new image back to the original image using nearest neighbor
-                let orig_x = (((x as f32) / scale).floor() as u32).min(old_w - 1);
-                let orig_y = (((y as f32) / scale).floor() as u32).min(old_h - 1);
-                let pixel = *image.get_pixel(orig_x, orig_y);
-                new_image.put_pixel(x, y, pixel);
-            }
-        }
-
-        new_image
-    }
 
 }
 

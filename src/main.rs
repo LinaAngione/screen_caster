@@ -3,8 +3,9 @@ mod ui;
 mod state_machine;
 mod key_handler;
 mod network;
+mod quality;
 
-use crate::capture::capture::{image_from_path, primary_monitor};
+use crate::capture::capture::{primary_monitor};
 use eframe::egui::{self, ColorImage, TextureHandle};
 use eframe::emath::Pos2;
 use eframe::{App, Frame, HardwareAcceleration};
@@ -96,7 +97,6 @@ struct MyApp {
     texture: Option<TextureHandle>, // To store the image texture
     timer: Instant,
     monitor: Monitor,
-    main_menu_img: Option<ColorImage>,
     drag: MouseDragHandler,
     monitor_preview: Vec<ColorImage>,
     crop: Option<Rect>,
@@ -112,14 +112,10 @@ impl MyApp {
         keys.add_key(Key::H, "HIDE".to_string(), false);
         keys.add_key(Key::Escape, "TERMINATE".to_string(), false);
 
-        //load image for main menu
-        let main_menu_img = image_from_path("assets/no_signal.jpg");
-
         MyApp {
             texture: None,
             timer: Instant::now(),
             monitor,
-            main_menu_img,
             drag: MouseDragHandler::default(),
             monitor_preview: Vec::new(),
             crop: None,
@@ -145,11 +141,7 @@ impl App for MyApp {
 
         //call update every WAIT_FRAME s
         let t = self.timer.elapsed();
-        if self.state_machine.is_server() {
-            ctx.request_repaint_after(WAIT_FRAME.saturating_sub(t));
-        }
-        else {
-            ctx.request_repaint();
-        }
+        ctx.request_repaint_after(WAIT_FRAME.saturating_sub(t));
+
     }
 }

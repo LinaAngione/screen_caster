@@ -1,4 +1,5 @@
 pub mod network {
+    use crate::quality::quality::Quality;
     use egui::ColorImage;
     use local_ip_address::local_ip;
     use std::collections::BTreeMap;
@@ -9,109 +10,12 @@ pub mod network {
     use flate2::read::GzDecoder;
     use flate2::write::GzEncoder;
     use tokio::net::UdpSocket;
-    use crate::state_machine::state::{DELTA_RES, RESOLUTION_LOW_LIMIT};
+    use crate::capture::capture::resize_rgba_image;
+    use crate::state_machine::state::{Client, CLOSE_CONNECTION_CODE};
 
     const DEFAULT_PORT: u16 = 8080;
     const UDP_MAX_SIZE: usize = 30_000;// bytes
-    const LOW_RES_CODE: &[u8; 1] = &[0];
-
-    /// Splits the provided data slice at split_point.
-    /// If data.len() <= split_point, returns (all_data, empty_vec).
-    fn get_frag(data: &[u8], split_point: usize) -> (Vec<u8>, Vec<u8>) {
-        if data.len() <= split_point {
-            (data.to_vec(), Vec::new())
-        } else {
-            (data[..split_point].to_vec(), data[split_point..].to_vec())
-        }
-    }
-
-    pub async fn async_establish_connection_server_side(address: String) -> (UdpSocket, String) {
-        let socket = UdpSocket::bind(format!("{address}"))
-            .await
-            .expect("Error binding with listener");
-        println!("SERVER: listening on {}", address);
-        // Receive a message from any client to get its address
-        let mut buf = [0u8; 1024];
-        let (_, client_addr) = socket.recv_from(&mut buf).await.expect("Error receiving hello from client");
-        println!("SERVER: connection established with client {}", client_addr);
-        (socket, client_addr.to_string())
-    }
-
-    pub async fn async_establish_connection_client_side(server_addr: String) -> (UdpSocket, String) {
-        let socket = UdpSocket::bind("0.0.0.0:0")
-            .await
-            .expect("Error connecting to socket server");
-        socket.send_to("HELLO SERVER!".as_bytes(), server_addr.clone()).await.expect("Error sending hello to server");
-        println!("CLIENT: connection established with {}", server_addr);
-        (socket, "".to_string())
-    }
-
-    pub async fn send_image(img: ColorImage, socket: Arc<UdpSocket>, destination_addr: String, img_id: u32) -> Result<(), eframe::Error>  {
-
-
-        let width = img.width() as u32;
-        let height = img.height() as u32;
-
-        // Convert to RGBA8 and get the raw pixel data
-        let raw_data = img.as_raw();
-
-        // Compression
-        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
-        encoder.write_all(&raw_data).expect("Error writing to encoder");
-        let compressed_data = encoder.finish().expect("Error finishing encoder");
-
-        // Conversion to bytes to be sent in the UDP packet
-        let image_id: u32 = img_id;                 // 4 bytes when converted
-        let mut frag_id: u32 = 0;                       // 4 bytes
-        let width_bytes = width.to_be_bytes();   // 4 bytes
-        let height_bytes = height.to_be_bytes(); // 4 bytes
-
-        // Building first UDP packet
-        let header_first_size = 20;
-        let header_next_size = 8;
-        let first_payload_size = UDP_MAX_SIZE - header_first_size;
-        let next_payload_size = UDP_MAX_SIZE - header_next_size;
-
-        let fragments_num: u32 = if compressed_data.len() <= first_payload_size {
-            1
-        } else {
-            let remainder = compressed_data.len() - first_payload_size;
-            1 + ((remainder as f64) / (next_payload_size as f64)).ceil() as u32
-        };
-        let mut left_to_send = compressed_data;
-
-        let (image_frag, remainder) = get_frag(&left_to_send, first_payload_size);
-        left_to_send = remainder;
-
-        let mut packet = Vec::with_capacity(UDP_MAX_SIZE);
-        packet.extend_from_slice(&image_id.to_be_bytes());
-        packet.extend_from_slice(&frag_id.to_be_bytes());
-        packet.extend_from_slice(&fragments_num.to_be_bytes());
-        packet.extend_from_slice(&width_bytes);
-        packet.extend_from_slice(&height_bytes);
-        packet.extend_from_slice(&image_frag);
-
-        // Sending first packet
-        socket.send_to(&packet, destination_addr.clone()).await.expect("Error sending data");
-
-        frag_id += 1;
-
-        // Send other packets
-        while !left_to_send.is_empty() {
-            let (frag, remainder) = get_frag(&left_to_send, next_payload_size);
-            left_to_send = remainder;
-
-            let mut packet = Vec::with_capacity(UDP_MAX_SIZE);
-            packet.extend_from_slice(&image_id.to_be_bytes());
-            packet.extend_from_slice(&frag_id.to_be_bytes());
-            packet.extend_from_slice(&frag);
-
-            socket.send_to(&packet, destination_addr.clone()).await.expect("Error sending data");
-            frag_id += 1;
-        }
-
-        Ok(())
-    }
+    pub const MAX_CLIENTS: usize = 4;
 
     struct FragmentsHandler {
         map: BTreeMap<u32, Vec<u8>>,
@@ -140,6 +44,120 @@ pub mod network {
         }
     }
 
+    /// Splits the provided data slice at split_point.
+    /// If data.len() <= split_point, returns (all_data, empty_vec).
+    fn get_frag(data: &[u8], split_point: usize) -> (Vec<u8>, Vec<u8>) {
+        if data.len() <= split_point {
+            (data.to_vec(), Vec::new())
+        } else {
+            (data[..split_point].to_vec(), data[split_point..].to_vec())
+        }
+    }
+
+    pub async fn async_set_socket(address: String) -> UdpSocket {
+        let socket = UdpSocket::bind(format!("{address}"))
+            .await
+            .expect("Error binding with listener");
+        println!("SERVER READY: listening on {}", address);
+        socket
+    }
+
+    pub async fn async_establish_connection_server_side(socket: Arc<UdpSocket>) -> String {
+        // Receive a message from any client to get its address
+        let mut buf = [0u8; 1024];
+        println!("SERVER WAITING");
+        let (_, client_addr) = socket.recv_from(&mut buf).await.expect("Error receiving hello from client");
+        println!("SERVER: connection established with client {}", client_addr);
+        client_addr.to_string()
+    }
+
+    pub async fn async_establish_connection_client_side(server_addr: String) -> UdpSocket {
+        let socket = UdpSocket::bind("0.0.0.0:0")
+            .await
+            .expect("Error connecting to socket server");
+        socket.send_to("HELLO SERVER!".as_bytes(), server_addr.clone()).await.expect("Error sending hello to server");
+        println!("CLIENT: asking connection with server {}", server_addr);
+        socket
+    }
+
+    pub async fn send_image(image: ColorImage, socket: Arc<UdpSocket>, clients: Vec<Client>, img_id: u32) -> Result<(), eframe::Error>  {
+
+        for q in Quality::iter(){
+
+            let img =  resize_rgba_image(&image, Quality::value_of(&q));
+
+            let width = img.width();
+            let height = img.height();
+
+            // Convert to RGBA8 and get the raw pixel data
+            let raw_data = img.as_raw();
+
+            // Compression
+            let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+            encoder.write_all(&raw_data).expect("Error writing to encoder");
+            let compressed_data = encoder.finish().expect("Error finishing encoder");
+
+            // Conversion to bytes to be sent in the UDP packet
+            let image_id: u32 = img_id;                 // 4 bytes when converted
+            let mut frag_id: u32 = 0;                       // 4 bytes
+            let width_bytes = width.to_be_bytes();   // 4 bytes
+            let height_bytes = height.to_be_bytes(); // 4 bytes
+
+            // Building first UDP packet
+            let header_first_size = 20;
+            let header_next_size = 8;
+            let first_payload_size = UDP_MAX_SIZE - header_first_size;
+            let next_payload_size = UDP_MAX_SIZE - header_next_size;
+
+            let fragments_num: u32 = if compressed_data.len() <= first_payload_size {
+                1
+            } else {
+                let remainder = compressed_data.len() - first_payload_size;
+                1 + ((remainder as f64) / (next_payload_size as f64)).ceil() as u32
+            };
+            let mut left_to_send = compressed_data;
+
+            let (image_frag, remainder) = get_frag(&left_to_send, first_payload_size);
+            left_to_send = remainder;
+
+            let mut packet = Vec::with_capacity(UDP_MAX_SIZE);
+            packet.extend_from_slice(&image_id.to_be_bytes());
+            packet.extend_from_slice(&frag_id.to_be_bytes());
+            packet.extend_from_slice(&fragments_num.to_be_bytes());
+            packet.extend_from_slice(&width_bytes);
+            packet.extend_from_slice(&height_bytes);
+            packet.extend_from_slice(&image_frag);
+
+            // Sending first packet
+            for c in clients.iter().filter(|x| {x.get_quality() == q}) {
+                socket.send_to(&packet, c.get_address()).await.expect("Error sending data");
+            }
+
+            frag_id += 1;
+
+            // Send other packets
+            while !left_to_send.is_empty() {
+                let (frag, remainder) = get_frag(&left_to_send, next_payload_size);
+                left_to_send = remainder;
+
+                let mut packet = Vec::with_capacity(UDP_MAX_SIZE);
+                packet.extend_from_slice(&image_id.to_be_bytes());
+                packet.extend_from_slice(&frag_id.to_be_bytes());
+                packet.extend_from_slice(&frag);
+
+                for c in clients.iter().filter(|x| {x.get_quality() == q}) {
+                    socket.send_to(&packet, c.get_address()).await.expect("Error sending data");
+                }
+
+                frag_id += 1;
+            }
+        }
+
+
+
+        Ok(())
+    }
+
     pub async fn receive_image(socket: Arc<UdpSocket>, image_buffer: Arc<std::sync::Mutex<ColorImage>>, image_ready: Arc<std::sync::Mutex<bool>>, server_addr: String) {
 
         let mut buffer = vec![0u8; UDP_MAX_SIZE + 10];
@@ -155,7 +173,7 @@ pub mod network {
 
             frag_ready = None;
             id_ready = None;
-            let mut current_resolution = 1.0;
+            let mut current_quality = Quality::HIGH;
 
             while frag_ready.is_none() {
                 let (len, _) = socket.recv_from(&mut buffer).await.expect("Error receiving data");
@@ -169,10 +187,11 @@ pub mod network {
                         imgs.pop_first();
                         imgs_size *= 2;
                         println!("Image buffer size incremented to {}", imgs_size);
-                        if imgs_size >= imgs_max_size && current_resolution > RESOLUTION_LOW_LIMIT {
+                        if imgs_size >= imgs_max_size && current_quality !=  Quality::BAD {
                             println!("limit reached resetting and asking for lower res");
-                            socket.send_to(LOW_RES_CODE, server_addr.clone()).await.expect("Error sending data");
-                            current_resolution -= DELTA_RES;
+                            socket.send_to(&[Quality::get_quality_code(&mut Quality::set_lower_quality(&mut current_quality))], server_addr.clone())
+                                .await
+                                .expect("Error sending data");
                             imgs_size = 20;
                             imgs.clear();
                         }
@@ -241,9 +260,21 @@ pub mod network {
         }
     }
 
-    pub async fn client_msg(socket: Arc<UdpSocket>) {
-        let mut buf = [0; 100];
-        socket.recv_from(&mut buf).await.expect("Error receiving data");
+    pub async fn client_msg(socket: Arc<UdpSocket>) -> (u8, String) {
+        let mut buf = [0; UDP_MAX_SIZE];
+        match socket.recv_from(&mut buf).await {
+            Ok((size, address)) if size > 0 => {
+                (buf[0], address.to_string())
+            }
+            _ => {
+                (255, "error".to_string())
+            }
+        }
+
+    }
+
+    pub async fn async_client_close_connection(socket: Arc<UdpSocket>, addr: String) {
+        socket.send_to(&[CLOSE_CONNECTION_CODE], addr).await.unwrap();
     }
 
     pub fn get_address() -> String {
