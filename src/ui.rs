@@ -268,10 +268,6 @@ pub mod ui {
                                     app.crop = Some(Rect::from_min_max(Pos2::new(x1, y1), Pos2::new(x2, y2)));
                                 }
 
-                                println!(
-                                    "ui.rs: Leggo is_server = {}, indirizzo StateMachine: {:p}",
-                                    app.state_machine.is_server(), &app.state_machine
-                                );
 
                                 if is_server{
                                     next_state = Sending;
