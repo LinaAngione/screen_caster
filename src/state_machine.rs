@@ -15,7 +15,7 @@ pub mod state{
     pub const RESOLUTION_LOW_LIMIT:f32 = 0.4;
     pub const DELTA_RES:f32 = 0.2;
 
-    #[derive(Ord, PartialOrd, Eq, PartialEq, Clone)]
+    #[derive(Ord, PartialOrd, Eq, PartialEq, Clone, Debug)]
     pub enum State
     {
         MainMenu,
@@ -88,7 +88,16 @@ pub mod state{
                 }
 
                 SetSocket => {
+                    println!(
+                        "SetSocket: Imposto is_server = true, indirizzo StateMachine: {:p}",
+                        self
+                    );
                     self.is_server = true;
+                    println!(
+                        "Dopo aggiornamento in SetSocket: is_server = {}, indirizzo StateMachine: {:p}",
+                        self.is_server, self
+                    );
+
                     if self.handle.is_none() {
                         self.handle = Some(self.runtime.spawn(async_establish_connection_server_side(self.server_address.clone())));
                     }
@@ -102,7 +111,6 @@ pub mod state{
                 }
 
                 Sending => {
-
                     //dynamic resolution handling
                     if self.client_msg_handle.is_none() {
                         let socket = self.socket.clone().unwrap();
@@ -148,9 +156,9 @@ pub mod state{
                             });
                         }
                     }
-
+                    self.is_server = true;
                     //UI HANDLER
-                    self.state = sender_ui(ctx, app);
+                    self.state = sender_ui(ctx, app,self.is_server);
                 }
 
                 SetConnection => {
@@ -202,7 +210,7 @@ pub mod state{
                 }
 
                 PortionSelection => {
-                    self.state = portion_selection_ui(ctx, app);
+                    self.state = portion_selection_ui(ctx, app,self.is_server);
                 }
 
                 KeysCustomization => {
@@ -233,7 +241,7 @@ pub mod state{
         pub fn set_pending_auto_advance(&mut self, pending_auto_advance: Option<egui::Id>) {
             self.pending_auto_advance = pending_auto_advance;
         }
-        pub fn is_server(&self) -> bool {
+        pub fn is_server(&mut self) -> bool {
             self.is_server
         }
     }

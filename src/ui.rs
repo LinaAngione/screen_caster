@@ -45,7 +45,7 @@ pub mod ui {
         next_state
     }
 
-    pub fn sender_ui(ctx: &Context, app: &mut MyApp) -> State {
+    pub fn sender_ui(ctx: &Context, app: &mut MyApp,is_server:bool) -> State {
         let mut next_state = Sending;
 
         //handle hotkeys
@@ -63,8 +63,10 @@ pub mod ui {
             .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.add_space(8.0);
+
+                    ui.add_space(8.0);
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
+
                 if ui.add(Button::new("RESIZE")).clicked() {
                     app.drag = MouseDragHandler::default();
                     next_state = PortionSelection;
@@ -73,6 +75,7 @@ pub mod ui {
                 if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
                     app.crop = None;
                 }
+
                 ui.add_space(8.0);
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
                 if ui.add(Button::new("BACK")).clicked() {
@@ -106,16 +109,7 @@ pub mod ui {
             .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.add_space(8.0);
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
-                if ui.add(Button::new("RESIZE")).clicked() {
-                    app.drag = MouseDragHandler::default();
-                    next_state = State::PortionSelection;
-                }
-                ui.add_space(8.0);
-                if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
-                    app.crop = None;
-                }
+
                 ui.add_space(8.0);
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
                 ui.add_space(8.0);
@@ -182,7 +176,7 @@ pub mod ui {
         next_state
     }
 
-    pub fn portion_selection_ui(ctx: &Context, app: &mut MyApp) -> State {
+    pub fn portion_selection_ui(ctx: &Context, app: &mut MyApp,is_server:bool) -> State {
         let mut next_state = PortionSelection;
 
         egui::TopBottomPanel::top("title")
@@ -239,6 +233,7 @@ pub mod ui {
                             }
 
                             if i.pointer.button_released(egui::PointerButton::Primary) {
+                                println!("Rilevato rilascio del mouse!");
                                 app.drag.end_pos = i.pointer.latest_pos().unwrap_or(app.drag.end_pos);
 
                                 //map x,y from mouse coord. system to image c.s.
@@ -272,7 +267,13 @@ pub mod ui {
                                 if x2 - x1 > 5.0 && y2 - y1 > 5.0 {
                                     app.crop = Some(Rect::from_min_max(Pos2::new(x1, y1), Pos2::new(x2, y2)));
                                 }
-                                if app.state_machine.is_server(){
+
+                                println!(
+                                    "ui.rs: Leggo is_server = {}, indirizzo StateMachine: {:p}",
+                                    app.state_machine.is_server(), &app.state_machine
+                                );
+
+                                if is_server{
                                     next_state = Sending;
                                 }
                                 else {
