@@ -15,7 +15,7 @@ pub mod state{
     pub const RESOLUTION_LOW_LIMIT:f32 = 0.4;
     pub const DELTA_RES:f32 = 0.2;
 
-    #[derive(Ord, PartialOrd, Eq, PartialEq, Clone)]
+    #[derive(Ord, PartialOrd, Eq, PartialEq, Clone, Debug)]
     pub enum State
     {
         MainMenu,
@@ -102,7 +102,6 @@ pub mod state{
                 }
 
                 Sending => {
-
                     //dynamic resolution handling
                     if self.client_msg_handle.is_none() {
                         let socket = self.socket.clone().unwrap();
@@ -148,7 +147,7 @@ pub mod state{
                             });
                         }
                     }
-
+                    self.is_server = true;
                     //UI HANDLER
                     self.state = sender_ui(ctx, app);
                 }
@@ -202,7 +201,7 @@ pub mod state{
                 }
 
                 PortionSelection => {
-                    self.state = portion_selection_ui(ctx, app);
+                    self.state = portion_selection_ui(ctx, app,self.is_server);
                 }
 
                 KeysCustomization => {
