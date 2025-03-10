@@ -187,6 +187,10 @@ pub mod network {
 
                     frag_map.insert(frag_id, frag_data);
                     imgs.insert(img_id, frag_map);
+                    // Se l'immagine è composta da un solo frammento, segnala immediatamente che è completa
+                    if frag_num == 1 {
+                        id_ready = Some(img_id);
+                    }
 
                 } else {
                     let frag_data = buffer[8..len].to_vec();
