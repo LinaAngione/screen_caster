@@ -1,12 +1,13 @@
 pub mod ui {
     use crate::capture::capture::get_monitors;
-    use crate::state_machine::state::{Client, State};
+    use crate::network::network::MAX_CLIENTS;
     use crate::state_machine::state::State::*;
+    use crate::state_machine::state::{Client, State};
     use crate::{MouseDragHandler, MyApp};
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
+    use egui::ViewportCommand::Fullscreen;
     use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
-    use crate::network::network::MAX_CLIENTS;
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 85.0;
@@ -83,41 +84,51 @@ pub mod ui {
         next_state
     }
 
-    pub fn receiver_ui(ctx: &Context, app: &mut MyApp) -> State {
+    pub fn receiver_ui(ctx: &Context, app: &mut MyApp, fullscreen: &mut bool) -> State {
         let mut next_state = Receiving;
 
         //handle hotkeys
-        app.keys.update_keys_on_press(ctx);
+         app.keys.update_keys_on_press(ctx);
 
-        egui::TopBottomPanel::top("title")
-            .exact_height(TOP_PANEL_HEIGHT)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.add_space(8.0);
-                ui.heading("VIEW");
-            });
+        //toggle fullscreen
+        if app.keys.key_pressed("FULLSCREEN") {
+            *fullscreen = !fullscreen.clone();
+            ctx.send_viewport_cmd(Fullscreen(*fullscreen));
 
-        egui::SidePanel::left("buttons")
-            .exact_width(SIDE_PANEL_WIDTH)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.add_space(8.0);
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
-                if ui.add(Button::new("RESIZE")).clicked() {
-                    app.drag = MouseDragHandler::default();
-                    next_state = PortionSelection;
-                }
-                ui.add_space(8.0);
-                if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
-                    app.crop = None;
-                }
-                ui.add_space(8.0);
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
-                ui.add_space(8.0);
-                if ui.add(Button::new("MAIN MENU")).clicked() {
-                    next_state = MainMenu;
-                }
-            });
+        }
+
+        if !*fullscreen {
+
+            egui::TopBottomPanel::top("title")
+                .exact_height(TOP_PANEL_HEIGHT)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add_space(8.0);
+                    ui.heading("VIEW");
+                });
+
+            egui::SidePanel::left("buttons")
+                .exact_width(SIDE_PANEL_WIDTH)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add_space(8.0);
+                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
+                    if ui.add(Button::new("RESIZE")).clicked() {
+                        app.drag = MouseDragHandler::default();
+                        next_state = PortionSelection;
+                    }
+                    ui.add_space(8.0);
+                    if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
+                        app.crop = None;
+                    }
+                    ui.add_space(8.0);
+                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
+                    ui.add_space(8.0);
+                    if ui.add(Button::new("MAIN MENU")).clicked() {
+                        next_state = MainMenu;
+                    }
+                });
+        }
 
         video_ui(ctx, app);
         next_state

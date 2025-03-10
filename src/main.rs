@@ -111,6 +111,7 @@ impl MyApp {
         keys.add_key(Key::Space, "PAUSE".to_string(), false);
         keys.add_key(Key::H, "HIDE".to_string(), false);
         keys.add_key(Key::Escape, "TERMINATE".to_string(), false);
+        keys.add_key(Key::F, "FULLSCREEN".to_string(), false);
 
         MyApp {
             texture: None,

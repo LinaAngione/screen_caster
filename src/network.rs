@@ -6,10 +6,12 @@ pub mod network {
     use std::convert::TryInto;
     use std::io::{Read, Write};
     use std::sync::Arc;
+    use std::time::Duration;
     use flate2::Compression;
     use flate2::read::GzDecoder;
     use flate2::write::GzEncoder;
     use tokio::net::UdpSocket;
+    use tokio::time::timeout;
     use crate::capture::capture::resize_rgba_image;
     use crate::state_machine::state::{Client, CLOSE_CONNECTION_CODE};
 
@@ -176,7 +178,14 @@ pub mod network {
             let mut current_quality = Quality::HIGH;
 
             while frag_ready.is_none() {
-                let (len, _) = socket.recv_from(&mut buffer).await.expect("Error receiving data");
+                //NO TIMEOUT IMPL let (len, _) = socket.recv_from(&mut buffer).await.expect("Error receiving data");
+                let len = match timeout(Duration::from_secs(5), socket.recv_from(&mut buffer)).await {
+                    Ok(Ok((len, _))) => len,
+                    _ => {
+                        println!("No more messages from server, closing connection");
+                        return;
+                    }
+                };
 
                 let img_id = u32::from_be_bytes(buffer[0..4].try_into().expect("Error parsing img id"));
                 let frag_id = u32::from_be_bytes(buffer[4..8].try_into().expect("Error parsing packet number"));

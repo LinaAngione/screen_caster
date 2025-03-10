@@ -1,19 +1,19 @@
 pub mod state{
-    use std::mem;
     use crate::capture::capture::{capture, crop_color_image, screenshot_monitors};
     use crate::network::network::*;
+    use crate::quality::quality::Quality;
     use crate::state_machine::state::State::*;
     use crate::ui::ui::{key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, set_socket_ui, waiting_viewers_ui, write_ip_ui};
     use crate::{MyApp, FRAMERATE, WAIT_FRAME};
     use eframe::epaint::textures::TextureOptions;
     use eframe::epaint::ColorImage;
+    use std::mem;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
     use tokio::net::UdpSocket;
     use tokio::runtime::Runtime;
     use tokio::task::JoinHandle;
     use tokio::time::timeout;
-    use crate::quality::quality::Quality;
 
     pub const CLOSE_CONNECTION_CODE: u8 = 22;
 
@@ -90,6 +90,7 @@ pub mod state{
         client_msg_handle: Option<JoinHandle<(u8, String)>>,
         server_socket_ready: bool,
         receive_image_handle: Option<JoinHandle<()>>,
+        fullscreen: bool,
     }
 
     impl StateMachine {
@@ -116,6 +117,7 @@ pub mod state{
                 client_msg_handle: None,
                 server_socket_ready: false,
                 receive_image_handle: None,
+                fullscreen: false,
             }
         }
 
@@ -198,6 +200,7 @@ pub mod state{
                             let (quality, address) = tuple;
                             if quality == CLOSE_CONNECTION_CODE {
                                 self.clients.retain(|c| {c.address != address});
+                                self.clients_requested -= 1;
                             }
                             else if let Some(c) = self.clients.iter_mut().find(|c| {*c.address == address}){
                                 c.quality = Quality::from(quality);
@@ -244,6 +247,7 @@ pub mod state{
                     self.state = sender_ui(ctx, app);
                     if self.clients.is_empty() {
                         self.state = MainMenu;
+                        self.clients_requested = 1;
                     }
                 }
 
@@ -281,15 +285,23 @@ pub mod state{
                 Receiving => {
                     //get image from remote server and display it on screen
                     if !app.keys.key_pressed("PAUSE") && !app.keys.key_pressed("HIDE") && *self.new_image_ready.lock().unwrap() {
-
                         app.texture = Some(ctx.load_texture("image_texture", self.image_buffer.lock().unwrap().clone(), TextureOptions::LINEAR));
                         *self.new_image_ready.lock().unwrap() = false;
-                        //println!("elapsed {:?}", app.timer.elapsed());
                         app.timer = Instant::now();
                     }
 
                     //UI HANDLER
-                    self.state = receiver_ui(ctx, app);
+                    self.state = receiver_ui(ctx, app, &mut self.fullscreen);
+
+                    //server is not sending images anymore
+                    let h = self.receive_image_handle.take().unwrap();
+                    if h.is_finished() {
+                        self.state = MainMenu;
+                    }
+                    else {
+                        self.receive_image_handle = Some(h);
+                    }
+
                 }
 
                 MonitorSelection => {
@@ -321,6 +333,9 @@ pub mod state{
             if self.state != self.previous_state {
                 self.on_state_change(app);
             }
+
+            //reset all keys
+            app.keys.key_reset_all();
         }
 
         fn on_state_change(&mut self, app: &mut MyApp) {
@@ -328,6 +343,7 @@ pub mod state{
             app.keys.key_reset_all();
             self.pending_auto_advance = None;
             self.server_socket_ready = false;
+            self.fullscreen = false;
         }
 
         pub fn get_pending_auto_advance(&mut self) -> Option<egui::Id> {
