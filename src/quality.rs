@@ -1,5 +1,5 @@
 pub mod quality {
-    #[derive(Eq, PartialEq, Clone)]
+    #[derive(Eq, PartialEq, Clone, Debug)]
     pub enum Quality {
         BAD,
         LOW,
@@ -62,6 +62,10 @@ pub mod quality {
                 3 => Quality::HIGH,
                 _ => panic!("Invalid quality code"),
             }
+        }
+
+        pub fn set_quality(&mut self, q:Quality) {
+            *self = q;
         }
     }
 }

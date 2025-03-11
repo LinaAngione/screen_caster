@@ -91,6 +91,8 @@ pub mod state{
         server_socket_ready: bool,
         receive_image_handle: Option<JoinHandle<()>>,
         fullscreen: bool,
+        quality: Quality,
+        shared_quality: Arc<tokio::sync::Mutex<Quality>>,
     }
 
     impl StateMachine {
@@ -118,6 +120,8 @@ pub mod state{
                 server_socket_ready: false,
                 receive_image_handle: None,
                 fullscreen: false,
+                quality: Quality::HIGH,
+                shared_quality: Arc::new(tokio::sync::Mutex::new(Quality::HIGH)),
             }
         }
 
@@ -268,7 +272,7 @@ pub mod state{
                         let buff = self.image_buffer.clone();
                         let flag = self.new_image_ready.clone();
                         let server_addr = self.server_address.clone();
-                        self.receive_image_handle = Some(self.runtime.spawn(receive_image(socket, buff, flag, server_addr)));
+                        self.receive_image_handle = Some(self.runtime.spawn(receive_image(socket, buff, flag, server_addr, self.shared_quality.clone())));
                         self.state = Receiving;
                     }
 
@@ -291,7 +295,7 @@ pub mod state{
                     }
 
                     //UI HANDLER
-                    self.state = receiver_ui(ctx, app, &mut self.fullscreen);
+                    self.state = self.runtime.block_on(receiver_ui(ctx, app, &mut self.fullscreen, &mut self.quality, self.shared_quality.clone()));
 
                     //server is not sending images anymore
                     let h = self.receive_image_handle.take().unwrap();

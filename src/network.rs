@@ -160,7 +160,11 @@ pub mod network {
         Ok(())
     }
 
-    pub async fn receive_image(socket: Arc<UdpSocket>, image_buffer: Arc<std::sync::Mutex<ColorImage>>, image_ready: Arc<std::sync::Mutex<bool>>, server_addr: String) {
+    pub async fn receive_image(socket: Arc<UdpSocket>,
+                               image_buffer: Arc<std::sync::Mutex<ColorImage>>,
+                               image_ready: Arc<std::sync::Mutex<bool>>,
+                               server_addr: String,
+                               shared_quality:  Arc<tokio::sync::Mutex<Quality>>) {
 
         let mut buffer = vec![0u8; UDP_MAX_SIZE + 10];
         let mut imgs_size = 20;
@@ -170,12 +174,24 @@ pub mod network {
         let mut height_ready = 0;
         let mut width_ready = 0;
         let mut id_ready;
+        let mut current_quality = Quality::HIGH;
 
         loop {
 
+            //user quality update
+            let lock_shared_quality = shared_quality.lock().await;
+            if *lock_shared_quality != current_quality {
+                current_quality = lock_shared_quality.clone();
+                println!("CLIENT: sending user set quality");
+                socket.send_to(&[Quality::get_quality_code(&mut current_quality)], server_addr.clone())
+                    .await
+                    .expect("Error sending data");
+            }
+            drop(lock_shared_quality);
+
             frag_ready = None;
             id_ready = None;
-            let mut current_quality = Quality::HIGH;
+
 
             while frag_ready.is_none() {
                 //NO TIMEOUT IMPL let (len, _) = socket.recv_from(&mut buffer).await.expect("Error receiving data");
@@ -196,6 +212,8 @@ pub mod network {
                         imgs.pop_first();
                         imgs_size *= 2;
                         println!("Image buffer size incremented to {}", imgs_size);
+
+                        //update quality
                         if imgs_size >= imgs_max_size && current_quality !=  Quality::BAD {
                             println!("limit reached resetting and asking for lower res");
                             socket.send_to(&[Quality::get_quality_code(&mut Quality::set_lower_quality(&mut current_quality))], server_addr.clone())
