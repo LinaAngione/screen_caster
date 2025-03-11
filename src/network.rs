@@ -160,6 +160,14 @@ pub mod network {
         Ok(())
     }
 
+    pub async fn send_keep_alive(socket: Arc<UdpSocket>, clients: Vec<Client>)  {
+        // Sending first packet
+        for c in clients {
+            println!("sending keep-alive");
+            socket.send_to(&[30], c.get_address()).await.expect("Error sending data");
+        }
+    }
+
     pub async fn receive_image(socket: Arc<UdpSocket>,
                                image_buffer: Arc<std::sync::Mutex<ColorImage>>,
                                image_ready: Arc<std::sync::Mutex<bool>>,
@@ -195,13 +203,18 @@ pub mod network {
 
             while frag_ready.is_none() {
                 //NO TIMEOUT IMPL let (len, _) = socket.recv_from(&mut buffer).await.expect("Error receiving data");
-                let len = match timeout(Duration::from_secs(5), socket.recv_from(&mut buffer)).await {
+                let len = match timeout(Duration::from_secs(10), socket.recv_from(&mut buffer)).await {
                     Ok(Ok((len, _))) => len,
                     _ => {
                         println!("No more messages from server, closing connection");
                         return;
                     }
                 };
+
+                if len < 10 {
+                    println!("Received keep-alive from server");
+                    continue;
+                }
 
                 let img_id = u32::from_be_bytes(buffer[0..4].try_into().expect("Error parsing img id"));
                 let frag_id = u32::from_be_bytes(buffer[4..8].try_into().expect("Error parsing packet number"));

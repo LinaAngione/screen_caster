@@ -158,7 +158,7 @@ pub mod state{
                         self.client_address_handle.push(self.runtime.spawn(async_establish_connection_server_side(socket)));
                     }
                     for i in 0..self.client_address_handle.len() {
-                        if self.client_address_handle[i].is_finished() {
+                        if self.client_address_handle.get(i).is_some() && self.client_address_handle.get(i).unwrap().is_finished() {
                             let h = self.client_address_handle.swap_remove(i);
                             let address = self.runtime.block_on(async {h.await.expect("Error establishing connection")});
                             self.clients.push(Client::new(address));
@@ -180,6 +180,9 @@ pub mod state{
                         self.socket = None;
                         self.udp_socket_handle = None;
                     }
+
+                    let socket = self.socket.clone().unwrap();
+                    self.runtime.spawn(send_keep_alive(socket, self.clients.clone()));
                 }
 
                 Sending => {
