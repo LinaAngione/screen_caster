@@ -225,13 +225,19 @@ pub mod network {
                         println!("Image buffer size incremented to {}", imgs_size);
 
                         //update quality
-                        if imgs_size >= imgs_max_size && current_quality !=  Quality::BAD {
-                            println!("limit reached resetting and asking for lower res");
-                            socket.send_to(&[Quality::get_quality_code(&mut Quality::set_lower_quality(&mut current_quality))], server_addr.clone())
-                                .await
-                                .expect("Error sending data");
-                            imgs_size = 20;
-                            imgs.clear();
+                        if imgs_size >= imgs_max_size{
+                            if current_quality !=  Quality::BAD {
+                                println!("limit reached resetting and asking for lower res");
+                                socket.send_to(&[Quality::get_quality_code(&mut Quality::set_lower_quality(&mut current_quality))], server_addr.clone())
+                                    .await
+                                    .expect("Error sending data");
+                                imgs.clear();
+                                imgs_size = 20;
+                            }
+                            else {
+                                imgs_size /= 2;
+                            }
+
                         }
                     }
 
@@ -244,7 +250,7 @@ pub mod network {
 
                     frag_map.insert(frag_id, frag_data);
                     imgs.insert(img_id, frag_map);
-                    // Se l'immagine è composta da un solo frammento, segnala immediatamente che è completa
+
                     if frag_num == 1 {
                         id_ready = Some(img_id);
                     }
