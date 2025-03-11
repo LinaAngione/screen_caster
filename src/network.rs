@@ -163,7 +163,6 @@ pub mod network {
     pub async fn send_keep_alive(socket: Arc<UdpSocket>, clients: Vec<Client>)  {
         // Sending first packet
         for c in clients {
-            println!("sending keep-alive");
             socket.send_to(&[30], c.get_address()).await.expect("Error sending data");
         }
     }
@@ -212,7 +211,6 @@ pub mod network {
                 };
 
                 if len < 10 {
-                    println!("Received keep-alive from server");
                     continue;
                 }
 
