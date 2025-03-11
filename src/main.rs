@@ -20,7 +20,7 @@ use crate::state_machine::state::StateMachine;
 const FRAMERATE: usize = 30;
 const FRAMEPERIOD: f64 = 1.0 / (FRAMERATE as f64);
 const WAIT_FRAME: Duration = Duration::from_micros((FRAMEPERIOD * 1_000_000.0) as u64);
-const WINDOW_NAME: &str = "Screen Caster";
+const WINDOW_NAME: &str = "Ez Stream";
 
 struct MouseDragHandler {
     start_pos: Pos2,

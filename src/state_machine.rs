@@ -139,7 +139,6 @@ pub mod state{
             self.clients.clear();
             self.clients_requested = 1;
             self.client_address_handle.clear();
-            self.socket = None;
             self.addr_temp = (
                 String::new(),
                 String::new(),
@@ -173,12 +172,14 @@ pub mod state{
                 MainMenu => {
                     if !self.default {
                         self.set_to_default();
-                        self.state = main_menu_ui(ctx);
+
                     }
+                    self.state = main_menu_ui(ctx);
                 }
 
                 SetSocket => {
-                    if self.server_socket_ready == false {
+
+                    if self.socket.is_none() && self.server_socket_ready == false {
                         self.server_address = get_address();
                         if self.udp_socket_handle.is_none() {
                             self.udp_socket_handle = Some(self.runtime.spawn(async_set_socket(self.server_address.clone())));
@@ -189,6 +190,9 @@ pub mod state{
                             self.socket = Some(Arc::new(socket));
                             self.server_socket_ready = true;
                         }
+                    }
+                    else if self.socket.is_some() {
+                        self.server_socket_ready = true;
                     }
                     self.state = set_socket_ui(ctx, self.server_socket_ready);
                 }
@@ -325,6 +329,7 @@ pub mod state{
                     if abort_to_main_menu {
                         self.server_address = "".to_string();
                         self.udp_socket_handle = None;
+                        self.socket = None;
                         self.state = MainMenu;
                         if self.receive_image_handle.is_some() {
                             self.receive_image_handle.take().unwrap().abort();
@@ -346,6 +351,9 @@ pub mod state{
                     //server is not sending images anymore
                     let h = self.receive_image_handle.take().unwrap();
                     if h.is_finished() {
+                        self.server_address = "".to_string();
+                        self.udp_socket_handle = None;
+                        self.socket = None;
                         self.state = MainMenu;
                     }
                     else {
@@ -387,7 +395,7 @@ pub mod state{
 
                 let width = 800;
                 let height = 600;
-                let white_pixel = [255, 255, 255, 255]; // Colore bianco (RGBA)
+                let white_pixel = [255, 255, 255, 255];
 
                 let white_image_data: Vec<u8> = vec![white_pixel; width * height]
                     .into_iter()
@@ -407,12 +415,10 @@ pub mod state{
                         self.img_id += 1;
 
 
-
-
                         let socket_clone = Arc::clone(socket);
                         self.runtime.spawn(async move {
                             if let Err(e) = send_image(color_img, socket_clone, clients, img_id).await {
-                                eprintln!(" [SERVER] Errore nell'invio dell'immagine bianca: {}", e);
+                                eprintln!(" [SERVER] error sending white image: {}", e);
                             }
                         });
 

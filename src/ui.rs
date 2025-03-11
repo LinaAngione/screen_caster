@@ -40,7 +40,7 @@ pub mod ui {
 
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
-                ui.heading(RichText::new(" EASY STREAM").size(ui.available_width() * 0.13))
+                ui.heading(RichText::new(" EZ STREAM").size(ui.available_width() * 0.13))
 
             })
         });
@@ -146,7 +146,7 @@ pub mod ui {
         next_state
     }
 
-    pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>, socket_is_some: bool) -> State {
+    pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>, _socket_is_some: bool) -> State {
         let mut next_state = MonitorSelection;
 
         egui::TopBottomPanel::top("title")
@@ -187,12 +187,7 @@ pub mod ui {
                     let scaled_size = (tex_size_f32.0 * scale / n, tex_size_f32.1 * scale / n);
                     if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked(){
                         app.monitor = get_monitors().into_iter().nth(cnt).unwrap();
-                        if socket_is_some {
-                            next_state = Sending;
-                        }
-                        else {
-                            next_state = SetSocket;
-                        }
+                        next_state = SetSocket;
                     }
                     cnt += 1;
                 }
