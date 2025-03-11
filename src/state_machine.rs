@@ -181,7 +181,7 @@ pub mod state{
                         self.udp_socket_handle = None;
                     }
 
-                    if let Some(socket) = self.socket.clone().unwrap(){
+                    if let Some(socket) = self.socket.clone(){
                         self.runtime.spawn(send_keep_alive(socket, self.clients.clone()));
                     }
 
