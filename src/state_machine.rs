@@ -17,7 +17,7 @@ pub mod state{
 
     pub const CLOSE_CONNECTION_CODE: u8 = 22;
 
-    #[derive(Ord, PartialOrd, Eq, PartialEq, Clone)]
+    #[derive(Ord, PartialOrd, Eq, PartialEq, Clone, Debug)]
     pub enum State
     {
         MainMenu,
@@ -186,7 +186,6 @@ pub mod state{
                 }
 
                 Sending => {
-
                     //dynamic resolution handling
                     if self.client_msg_handle.is_none() {
                         let socket = self.socket.clone().unwrap();
@@ -249,7 +248,6 @@ pub mod state{
                             });
                         }
                     }
-
                     //UI HANDLER
                     self.state = sender_ui(ctx, app);
                     if self.clients.is_empty() {
@@ -324,7 +322,7 @@ pub mod state{
                 }
 
                 PortionSelection => {
-                    self.state = portion_selection_ui(ctx, app, );
+                    self.state = portion_selection_ui(ctx, app);
                 }
 
                 KeysCustomization => {
@@ -340,9 +338,47 @@ pub mod state{
             if self.state != self.previous_state {
                 self.on_state_change(app);
             }
+            if app.keys.key_pressed("HIDE") {
 
-            //reset all keys
-            app.keys.key_reset_all();
+                let width = 800;
+                let height = 600;
+                let white_pixel = [255, 255, 255, 255]; // Colore bianco (RGBA)
+
+                // Creazione dell'immagine bianca
+                let white_image_data: Vec<u8> = vec![white_pixel; width * height]
+                    .into_iter()
+                    .flat_map(|pixel| pixel.to_vec()) // Converti da [u8; 4] a Vec<u8>
+                    .collect();
+
+                let color_img = ColorImage::from_rgba_unmultiplied([width, height], &white_image_data);
+
+                // Visualizza l'immagine bianca sul server
+                app.texture = Some(ctx.load_texture("image_texture", color_img.clone(), TextureOptions::LINEAR));
+
+                // Recupera il socket e l'indirizzo del client
+                if let Some(socket) = &self.socket {
+                    let client_addr = self.client_address.clone();
+                    let img_id = self.img_id;
+                    self.img_id += 1;
+
+
+
+                    // Invia l'immagine bianca al client usando la funzione esistente `send_image`
+                    let socket_clone = Arc::clone(socket);
+                    self.runtime.spawn(async move {
+                        if let Err(e) = send_image(color_img, socket_clone, client_addr, img_id).await {
+                            eprintln!(" [SERVER] Errore nell'invio dell'immagine bianca: {}", e);
+                        }
+                    });
+
+                    // Resetta il timer per evitare invii continui
+                    app.timer = Instant::now();
+                } else {
+                    eprintln!(" [SERVER] Nessun socket disponibile per inviare l'immagine!");
+                }
+            }
+
+
         }
 
         fn on_state_change(&mut self, app: &mut MyApp) {

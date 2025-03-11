@@ -49,6 +49,7 @@ pub mod ui {
     }
 
 
+
     pub fn sender_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = Sending;
 
@@ -67,8 +68,10 @@ pub mod ui {
             .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.add_space(8.0);
+
+                    ui.add_space(8.0);
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
+
                 if ui.add(Button::new("RESIZE")).clicked() {
                     app.drag = MouseDragHandler::default();
                     next_state = PortionSelection;
@@ -115,16 +118,7 @@ pub mod ui {
                 .exact_width(SIDE_PANEL_WIDTH * 1.3)
                 .resizable(false)
                 .show(ctx, |ui| {
-                    ui.add_space(8.0);
-                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
-                    if ui.add(Button::new("RESIZE")).clicked() {
-                        app.drag = MouseDragHandler::default();
-                        next_state = PortionSelection;
-                    }
-                    ui.add_space(8.0);
-                    if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
-                        app.crop = None;
-                    }
+                    
                     ui.add_space(8.0);
                     ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
                     if ui.add(Button::new("MAIN MENU")).clicked() {
@@ -216,6 +210,10 @@ pub mod ui {
             .show(ctx, |ui| {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
+                    ui.add_space(1.0);
+                    if ui.add(Button::new("BACK")).clicked(){
+                        next_state = Sending;
+                    };
                     ui.add_space(2.0);
                     ui.heading("RESIZE AREA SHOWN");
                 });
@@ -260,6 +258,7 @@ pub mod ui {
                             }
 
                             if i.pointer.button_released(egui::PointerButton::Primary) {
+                                println!("Rilevato rilascio del mouse!");
                                 app.drag.end_pos = i.pointer.latest_pos().unwrap_or(app.drag.end_pos);
 
                                 //map x,y from mouse coord. system to image c.s.
