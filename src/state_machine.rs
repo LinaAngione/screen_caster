@@ -94,6 +94,7 @@ pub mod state{
         fullscreen: bool,
         quality: Quality,
         shared_quality: Arc<tokio::sync::Mutex<Quality>>,
+        default: bool,
     }
 
     impl StateMachine {
@@ -123,6 +124,7 @@ pub mod state{
                 fullscreen: false,
                 quality: Quality::HIGH,
                 shared_quality: Arc::new(tokio::sync::Mutex::new(Quality::HIGH)),
+                default: true,
             }
         }
 
@@ -169,8 +171,10 @@ pub mod state{
             match &self.state {
 
                 MainMenu => {
-                    self.set_to_default();
-                    self.state = main_menu_ui(ctx);
+                    if !self.default {
+                        self.set_to_default();
+                        self.state = main_menu_ui(ctx);
+                    }
                 }
 
                 SetSocket => {
@@ -429,6 +433,7 @@ pub mod state{
             self.server_socket_ready = false;
             self.fullscreen = false;
             ctx.send_viewport_cmd(Fullscreen(self.fullscreen));
+            self.default = false;
         }
 
         pub fn get_pending_auto_advance(&mut self) -> Option<egui::Id> {
