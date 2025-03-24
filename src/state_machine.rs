@@ -10,6 +10,7 @@ pub mod state{
     use std::mem;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
+    use egui::ViewportCommand::Fullscreen;
     use tokio::net::UdpSocket;
     use tokio::runtime::Runtime;
     use tokio::sync::{mpsc, Mutex};
@@ -128,6 +129,43 @@ pub mod state{
             }
         }
 
+        pub fn set_to_default(&mut self) {
+            self.state = MainMenu;
+            self.previous_state = MainMenu;
+            self.monitor_count = 0;
+            self.udp_socket_handle = None;
+            self.pending_auto_advance = None;
+            self.server_address = get_address();
+            self.client = Client::default();
+            self.clients.clear();
+            self.clients_requested = 1;
+            self.client_address_handle.clear();
+            self.socket = None;
+            self.addr_temp = (
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+            );
+            if let Ok(mut img_buf) = self.image_buffer.lock() {
+                *img_buf = ColorImage::default();
+            }
+            if let Ok(mut new_img) = self.new_image_ready.lock() {
+                *new_img = false;
+            }
+            self.img_id = 0;
+            self.client_msg_handle = None;
+            self.server_socket_ready = false;
+            self.receive_image_handle = None;
+            self.fullscreen = false;
+            self.quality = Quality::HIGH;
+            {
+                let mut shared = self.shared_quality.blocking_lock();
+                *shared = Quality::HIGH;
+            }
+        }
+
         pub fn run(&mut self, ctx:  &egui::Context, app: &mut MyApp) {
             
             self.previous_state = self.state.clone();
@@ -136,6 +174,7 @@ pub mod state{
             match s {
 
                 MainMenu => {
+                    self.set_to_default();
                     self.state = main_menu_ui(ctx);
                 }
 
@@ -186,8 +225,10 @@ pub mod state{
                         self.udp_socket_handle = None;
                     }
 
-                    let socket = self.socket.clone().unwrap();
-                    self.runtime.spawn(send_keep_alive(socket, self.clients.clone()));
+                    if let Some(socket) = self.socket.clone(){
+                        self.runtime.spawn(send_keep_alive(socket, self.clients.clone()));
+                    }
+
                 }
 
                 Sending => {
@@ -363,7 +404,7 @@ pub mod state{
             }
 
             if self.state != self.previous_state {
-                self.on_state_change(app);
+                self.on_state_change(app, ctx);
             }
             if app.keys.key_pressed("HIDE") {
 
@@ -384,7 +425,7 @@ pub mod state{
 
                 // Recupera il socket e l'indirizzo del client
                 if let Some(socket) = &self.socket {
-                    let client_addr = self.client_address.clone();
+                    let client_addr = self.client.get_address();
                     let img_id = self.img_id;
                     self.img_id += 1;
 
@@ -408,12 +449,13 @@ pub mod state{
 
         }
 
-        fn on_state_change(&mut self, app: &mut MyApp) {
+        fn on_state_change(&mut self, app: &mut MyApp, ctx: &egui::Context) {
             self.monitor_count = 0;
             app.keys.key_reset_all();
             self.pending_auto_advance = None;
             self.server_socket_ready = false;
             self.fullscreen = false;
+            ctx.send_viewport_cmd(Fullscreen(self.fullscreen));
         }
 
         pub fn get_pending_auto_advance(&mut self) -> Option<egui::Id> {
