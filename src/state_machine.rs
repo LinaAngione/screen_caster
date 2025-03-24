@@ -33,12 +33,15 @@ pub mod state{
         handle: Option<JoinHandle<(UdpSocket, String)>>,
         runtime: Runtime,
         pending_auto_advance: Option<egui::Id>, //to move to next box while inserting ip address
+<<<<<<< HEAD
         is_server: bool,
         server_address: String,
         client_address: String,
         socket: Option<Arc<UdpSocket>>,
         addr_temp: (String, String, String, String, String),
         image_buffer: Arc<Mutex<ColorImage>>,
+=======
+>>>>>>> parent of 0d9ea81 (correzioni)
     }
 
     impl StateMachine {
@@ -53,12 +56,15 @@ pub mod state{
                 handle: None,
                 runtime,
                 pending_auto_advance: None,
+<<<<<<< HEAD
                 is_server: false,
                 server_address: get_address(),
                 client_address: String::new(),
                 socket: None,
                 addr_temp: (String::new(), String::new(), String::new(), String::new(), String::new()),
                 image_buffer: Arc::new(Mutex::new(ColorImage::default())),
+=======
+>>>>>>> parent of 0d9ea81 (correzioni)
             }
         }
 
@@ -179,6 +185,31 @@ pub mod state{
                     self.state = key_customization_ui(ctx, app);
                 }
 
+<<<<<<< HEAD
+=======
+                SetSocket => {
+                    if self.handle.is_none() {
+                        self.handle = Some(self.runtime.spawn(async_establish_connection_server_side(self.tx.clone())));
+                    }
+                    else if self.handle.as_ref().unwrap().is_finished(){
+                        app.socket = Some(Arc::new(Mutex::new(self.rx.blocking_recv().expect("tx channel close too soon"))));
+                        self.state = Sending;
+                    }
+                }
+
+                SetConnection => {
+                    let state = write_ip_ui(ctx, app);
+                    if state == Sending && self.handle.is_none() {
+                        println!("ip: {}.{}.{}.{}", app.ip.0, app.ip.1, app.ip.2, app.ip.3);
+                        self.handle = Some(self.runtime.spawn(async_establish_connection_client_side(self.tx.clone(), app.formatted_ip(), app.port)));
+                    }
+                    if self.handle.is_some() && self.handle.as_ref().unwrap().is_finished(){
+                        app.socket = Some(Arc::new(Mutex::new(self.rx.blocking_recv().expect("tx channel close too soon"))));
+                        self.state = Receiving;
+                    }
+                }
+
+>>>>>>> parent of 0d9ea81 (correzioni)
             }
 
             if app.keys.key_pressed("TERMINATE") && self.state != MainMenu {
@@ -202,9 +233,6 @@ pub mod state{
         }
         pub fn set_pending_auto_advance(&mut self, pending_auto_advance: Option<egui::Id>) {
             self.pending_auto_advance = pending_auto_advance;
-        }
-        pub fn is_server(&self) -> bool {
-            self.is_server
         }
     }
 
