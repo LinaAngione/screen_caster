@@ -398,7 +398,7 @@ pub mod state{
 
                 // Recupera il socket e l'indirizzo del client
                 if let Some(socket) = &self.socket {
-                    let client_addr = self.client_address.clone();
+                    let client_addr = self.client.get_address();
                     let img_id = self.img_id;
                     self.img_id += 1;
 
