@@ -34,12 +34,15 @@ pub mod state{
         runtime: Runtime,
         pending_auto_advance: Option<egui::Id>, //to move to next box while inserting ip address
 <<<<<<< HEAD
+<<<<<<< HEAD
         is_server: bool,
         server_address: String,
         client_address: String,
         socket: Option<Arc<UdpSocket>>,
         addr_temp: (String, String, String, String, String),
         image_buffer: Arc<Mutex<ColorImage>>,
+=======
+>>>>>>> parent of 0d9ea81 (correzioni)
 =======
 >>>>>>> parent of 0d9ea81 (correzioni)
     }
@@ -57,12 +60,15 @@ pub mod state{
                 runtime,
                 pending_auto_advance: None,
 <<<<<<< HEAD
+<<<<<<< HEAD
                 is_server: false,
                 server_address: get_address(),
                 client_address: String::new(),
                 socket: None,
                 addr_temp: (String::new(), String::new(), String::new(), String::new(), String::new()),
                 image_buffer: Arc::new(Mutex::new(ColorImage::default())),
+=======
+>>>>>>> parent of 0d9ea81 (correzioni)
 =======
 >>>>>>> parent of 0d9ea81 (correzioni)
             }
@@ -234,6 +240,81 @@ pub mod state{
         pub fn set_pending_auto_advance(&mut self, pending_auto_advance: Option<egui::Id>) {
             self.pending_auto_advance = pending_auto_advance;
         }
+<<<<<<< HEAD
+=======
+    }
+
+    async fn async_establish_connection_server_side(tx: Sender<TcpStream>) {
+        //to delete
+        let local_ip = local_ip().expect("Error getting local IP address").to_string();
+        println!("Local IP Address: {}", local_ip);
+        let listener = TcpListener::bind(format!("{}:{}", local_ip, DEFAULT_PORT))
+            .await
+            .expect("Error binding with listener");
+        println!("Server listening on {:?}:{}", local_ip, DEFAULT_PORT);
+        let (socket, _) = listener.accept().await.expect("Error accepting connection");
+        println!("Client connected!");
+        tx.send(socket).await.expect("Unexpected behavior");
+    }
+
+    async fn async_establish_connection_client_side(tx: Sender<TcpStream>, ip: String, port: u16) {
+        let connection = TcpStream::connect(format!("{ip}:{port}"))
+            .await
+            .expect("Error connecting to socket server");
+        println!("Connected to server!");
+        tx.send(connection).await.expect("Unexpected behavior");
+    }
+
+    async fn async_send_image_to_peer(img: ColorImage, socket: Arc<Mutex<TcpStream>>) -> Result<(), eframe::Error> {
+        let buffer = img.as_raw();
+        let width = img.width() as u32;
+        let height = img.height() as u32;
+
+        // Converti ColorImage in RgbaImage
+        let img_rgba = RgbaImage::from_raw(width, height, buffer.to_vec()).unwrap();
+
+        // Comprimi in JPEG
+        let mut jpeg_data = Vec::new();
+        let mut encoder = JpegEncoder::new_with_quality(Cursor::new(&mut jpeg_data), 80);
+        encoder.encode_image(&DynamicImage::ImageRgba8(img_rgba)).unwrap();
+
+        let size = jpeg_data.len() as u64;
+
+        let mut socket = socket.lock().await;
+        socket.write_u64(size).await.unwrap();
+        socket.write_all(&jpeg_data).await.unwrap();
+        println!("Image sent! Size: {} bytes", size);
+
+        Ok(())
+    }
+
+
+
+    async fn async_get_image_from_remote(arc: Option<Arc<Mutex<TcpStream>>>) -> ColorImage {
+        let binding = arc.unwrap();
+        let mut socket = binding.lock().await;
+
+        // Ricevi la dimensione dell'immagine compressa
+        let size = socket.read_u64().await.expect("Error reading image size");
+        let mut compressed_data = vec![0u8; size as usize];
+        socket.read_exact(&mut compressed_data).await.expect("Error reading image data");
+
+        // Decomprimi l'immagine JPEG ricevuta
+        let img_rgba = image::load_from_memory(&compressed_data).unwrap().to_rgba8();
+        ColorImage::from_rgba_unmultiplied([img_rgba.width() as usize, img_rgba.height() as usize], &img_rgba.into_raw())
+    }
+
+
+    fn screenshot_monitors() -> Vec<ColorImage> {
+        let mut screenshots = Vec::new();
+        for m in get_monitors() {
+            if let Ok(preview) = capture(&m) {
+                screenshots.push(ColorImage::from_rgba_unmultiplied(
+                    [preview.width() as usize, preview.height() as usize], preview.as_raw()));
+            }
+        }
+        screenshots
+>>>>>>> parent of 0d9ea81 (correzioni)
     }
 
 }
