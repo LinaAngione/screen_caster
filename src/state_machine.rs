@@ -12,6 +12,8 @@ pub mod state{
     use std::time::{Duration, Instant};
     use tokio::net::UdpSocket;
     use tokio::runtime::Runtime;
+    use tokio::sync::{mpsc, Mutex};
+    use tokio::sync::mpsc::{Receiver, Sender};
     use tokio::task::JoinHandle;
     use tokio::time::timeout;
 
@@ -98,6 +100,7 @@ pub mod state{
     impl StateMachine {
 
         pub fn new() -> StateMachine {
+            let (tx, rx) = mpsc::channel(100);
             let runtime = Runtime::new().expect("Error creating runtime");
             StateMachine{
                 state: MainMenu,
@@ -126,9 +129,11 @@ pub mod state{
         }
 
         pub fn run(&mut self, ctx:  &egui::Context, app: &mut MyApp) {
+            
             self.previous_state = self.state.clone();
-
-            match &self.state {
+            
+            let s = &self.state;
+            match s {
 
                 MainMenu => {
                     self.state = main_menu_ui(ctx);
@@ -223,7 +228,7 @@ pub mod state{
                         if let Ok(img) = capture(&app.monitor) {
                             //from rgba to ColorImage (compatible with app.texture)
                             let mut color_img = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
-                            //crop image if necessary
+                            //crop image if necessary to previously selected area
                             if let Some(rect) = app.crop {
                                 color_img = crop_color_image(&color_img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
                             }
@@ -231,7 +236,6 @@ pub mod state{
 
                             //set image as texture
                             app.texture = Some(ctx.load_texture("image_texture", color_img.clone(), TextureOptions::LINEAR));
-
                             //reset timer that control framerate
                             app.timer = Instant::now();
 
@@ -241,6 +245,7 @@ pub mod state{
                             self.img_id += 1;
 
                             // Spawn an asynchronous task to send the image to the peer.
+                            let arc = app.socket.clone();
                             self.runtime.spawn(async move {
                                 if let Err(e) = send_image(color_img, socket, clients, img_id).await {
                                     eprintln!("Error sending image: {}", e);
@@ -327,6 +332,28 @@ pub mod state{
 
                 KeysCustomization => {
                     self.state = key_customization_ui(ctx, app);
+                }
+
+                SetSocket => {
+                    if self.handle.is_none() {
+                        self.handle = Some(self.runtime.spawn(async_establish_connection_server_side(self.tx.clone())));
+                    }
+                    else if self.handle.as_ref().unwrap().is_finished(){
+                        app.socket = Some(Arc::new(Mutex::new(self.rx.blocking_recv().expect("tx channel close too soon"))));
+                        self.state = Sending;
+                    }
+                }
+
+                SetConnection => {
+                    let state = write_ip_ui(ctx, app);
+                    if state == Sending && self.handle.is_none() {
+                        println!("ip: {}.{}.{}.{}", app.ip.0, app.ip.1, app.ip.2, app.ip.3);
+                        self.handle = Some(self.runtime.spawn(async_establish_connection_client_side(self.tx.clone(), app.formatted_ip(), app.port)));
+                    }
+                    if self.handle.is_some() && self.handle.as_ref().unwrap().is_finished(){
+                        app.socket = Some(Arc::new(Mutex::new(self.rx.blocking_recv().expect("tx channel close too soon"))));
+                        self.state = Receiving;
+                    }
                 }
 
             }
