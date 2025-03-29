@@ -1,10 +1,11 @@
 mod capture;
 mod ui;
-mod state_machine;
+mod state_handler;
 mod key_handler;
 mod network;
 mod quality;
 
+use std::env;
 use crate::capture::capture::{primary_monitor};
 use eframe::egui::{self, ColorImage, TextureHandle};
 use eframe::emath::Pos2;
@@ -15,7 +16,7 @@ use std::time::{Duration, Instant};
 use xcap::Monitor;
 
 use crate::key_handler::key::KeyHandler;
-use crate::state_machine::state::StateMachine;
+use crate::state_handler::state::StateHandler;
 
 const FRAMERATE: usize = 30;
 const FRAMEPERIOD: f64 = 1.0 / (FRAMERATE as f64);
@@ -40,27 +41,12 @@ impl Default for MouseDragHandler {
 
 fn main() -> eframe::Result {
 
-
-    let args: Vec<String> = env::args().collect();
-    let name =
-    if args.len() !=  2 {
-        "test"
-    }
-    else {
-        let mode: u8 = args[1].parse().unwrap();
-        println!("Mode: {}", mode);
-        if mode ==  0 {
-            "server"
-        }
-        else {
-            "client"
-        }
-    };
-    /////
+    //todo remove
+    //env::set_var("RUST_BACKTRACE", "1");
 
     //configure the native window options
     let vpb = ViewportBuilder {
-        title: Some(name.to_string()),
+        title: Some("Ez Stream".into()),
         app_id: Some("Window id".to_string()),
         position: None,
         inner_size: None,
@@ -120,7 +106,7 @@ struct MyApp {
     crop: Option<Rect>,
     keys: KeyHandler,
     changing_keys: Option<(String, Key)>,
-    state_machine: StateMachine,
+    state_handler: StateHandler,
 }
 
 impl MyApp {
@@ -140,7 +126,7 @@ impl MyApp {
             crop: None,
             keys,
             changing_keys: None,
-            state_machine: StateMachine::new(),
+            state_handler: StateHandler::new(),
         }
     }
 }
@@ -154,9 +140,9 @@ impl App for MyApp {
         ctx.set_visuals(Visuals::dark());
 
         //run current state routine
-        let mut state_machine = std::mem::replace(&mut self.state_machine, /*dummy SM*/StateMachine::new());
+        let mut state_machine = std::mem::replace(&mut self.state_handler, /*dummy SM*/StateHandler::new());
         state_machine.run(ctx, self);
-        self.state_machine = state_machine;
+        self.state_handler = state_machine;
 
         //call update every WAIT_FRAME s
         let t = self.timer.elapsed();

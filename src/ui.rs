@@ -1,15 +1,13 @@
 pub mod ui {
-    use std::sync::Arc;
     use crate::capture::capture::get_monitors;
-    use crate::network::network::MAX_CLIENTS;
-    use crate::state_machine::state::State::*;
-    use crate::state_machine::state::{Client, State};
+    use crate::network::network::{Receiver, MAX_CLIENTS};
+    use crate::state_handler::state::State::*;
+    use crate::state_handler::state::{State};
     use crate::{MouseDragHandler, MyApp};
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
     use egui::ViewportCommand::Fullscreen;
     use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
-    use tokio::sync::Mutex;
     use crate::quality::quality::Quality;
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
@@ -30,7 +28,7 @@ pub mod ui {
                 }
                 ui.add_space(8.0);
                 if ui.add(Button::new("VIEW")).clicked() {
-                    next_state = ClientSideConnection
+                    next_state = ConnectReceiver
                 }
                 ui.add_space(8.0);
                 if ui.add(Button::new("CHANGE\nHOTKEYS")).clicked() {
@@ -90,7 +88,7 @@ pub mod ui {
         next_state
     }
 
-    pub async fn receiver_ui(ctx: &Context, app: &mut MyApp, fullscreen: &mut bool, quality: &mut Quality, shared_quality: Arc<Mutex<Quality>>) -> State {
+    pub fn receiver_ui(ctx: &Context, app: &mut MyApp, fullscreen: &mut bool, quality: &mut Quality) -> State {
         let mut next_state = Receiving;
 
         //handle hotkeys
@@ -100,11 +98,9 @@ pub mod ui {
         if app.keys.key_pressed("FULLSCREEN") {
             *fullscreen = !fullscreen.clone();
             ctx.send_viewport_cmd(Fullscreen(*fullscreen));
-
         }
 
         if !*fullscreen {
-
             egui::TopBottomPanel::top("title")
                 .exact_height(TOP_PANEL_HEIGHT)
                 .resizable(false)
@@ -113,7 +109,6 @@ pub mod ui {
                     ui.heading("VIEW");
                 });
 
-            let mut lock_shared_quality = shared_quality.lock().await;
             egui::SidePanel::left("buttons")
                 .exact_width(SIDE_PANEL_WIDTH * 1.3)
                 .resizable(false)
@@ -135,18 +130,13 @@ pub mod ui {
                             ui.selectable_value(quality, Quality::LOW, "LOW").clicked();
                         });
                 });
-            if *quality != *lock_shared_quality {
-                println!("setting shared quality to {:?}", *quality);
-                lock_shared_quality.set_quality(quality.clone());
-            }
-            drop(lock_shared_quality);
         }
 
         video_ui(ctx, app);
         next_state
     }
 
-    pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>, _socket_is_some: bool) -> State {
+    pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>) -> State {
         let mut next_state = MonitorSelection;
 
         egui::TopBottomPanel::top("title")
@@ -187,7 +177,7 @@ pub mod ui {
                     let scaled_size = (tex_size_f32.0 * scale / n, tex_size_f32.1 * scale / n);
                     if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked(){
                         app.monitor = get_monitors().into_iter().nth(cnt).unwrap();
-                        next_state = SetSocket;
+                        next_state = SetUpSender;
                     }
                     cnt += 1;
                 }
@@ -438,11 +428,11 @@ pub mod ui {
     /// - Non-digit characters are filtered out.
     /// - When a segment reaches 3 digits, auto-advance is scheduled for the next frame.
     /// - When "ENTER" is clicked, leading zeros are removed from each segment.
-    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String)) -> (Option<String>, bool) {
+    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String)) -> (bool, Option<String>, bool) {
         let mut inserted_addr = None;
         app.keys.update_keys_on_press(ctx);
-
         let mut abort = false;
+        let mut enter_pressed = false;
 
         // Top panel with title and subtitle.
         egui::TopBottomPanel::top("title")
@@ -500,11 +490,7 @@ pub mod ui {
                             .id(ip0_id),
                     );
                     sanitize_ip_segment(&mut addr.0);
-                    if resp0.changed() && addr.0.len() == 3 && ui.memory(|mem| mem.has_focus(ip0_id)) {
-                        if app.state_machine.get_pending_auto_advance().is_none() {
-                            app.state_machine.set_pending_auto_advance(Some(ip1_id));
-                        }
-                    }
+
                     ui.label(".");
 
                     // Process second IP segment.
@@ -514,11 +500,7 @@ pub mod ui {
                             .id(ip1_id),
                     );
                     sanitize_ip_segment(&mut addr.1);
-                    if resp1.changed() && addr.1.len() == 3 && ui.memory(|mem| mem.has_focus(ip1_id)) {
-                        if app.state_machine.get_pending_auto_advance().is_none() {
-                            app.state_machine.set_pending_auto_advance(Some(ip2_id));
-                        }
-                    }
+
                     ui.label(".");
 
                     // Process third IP segment.
@@ -528,11 +510,7 @@ pub mod ui {
                             .id(ip2_id),
                     );
                     sanitize_ip_segment(&mut addr.2);
-                    if resp2.changed() && addr.2.len() == 3 && ui.memory(|mem| mem.has_focus(ip2_id)) {
-                        if app.state_machine.get_pending_auto_advance().is_none() {
-                            app.state_machine.set_pending_auto_advance(Some(ip3_id));
-                        }
-                    }
+
                     ui.label(".");
 
                     // Process fourth IP segment.
@@ -543,11 +521,6 @@ pub mod ui {
                     );
                     sanitize_ip_segment(&mut addr.3);
                 });
-
-                // Process pending auto-advance after drawing the IP boxes.
-                if let Some(next_id) = app.state_machine.get_pending_auto_advance().take() {
-                    ui.memory_mut(|mem| mem.request_focus(next_id));
-                }
 
                 ui.add_space(8.0);
 
@@ -582,15 +555,16 @@ pub mod ui {
                         addr.2 = remove_leading_zeros(&addr.2);
                         addr.3 = remove_leading_zeros(&addr.3);
                         inserted_addr = Some(format!("{}.{}.{}.{}:{}", addr.0, addr.1, addr.2, addr.3, addr.4));
+                        enter_pressed = true;
                     }
                 })
             });
         });
-        (inserted_addr, abort)
+        (enter_pressed, inserted_addr, abort)
     }
 
-
-    pub fn waiting_viewers_ui(ctx: &Context, viewers_num: &mut usize, connected: &Vec<Client>) -> State {
+/*
+    pub fn waiting_viewers_ui(ctx: &Context, viewers_num: &mut usize, connected: &Vec<Receiver>) -> State {
 
         let mut next_state = ServerSideConnection;
 
@@ -643,10 +617,10 @@ pub mod ui {
 
         next_state
     }
-
+*/
     pub fn set_socket_ui(ctx: &Context, ready: bool) -> State {
 
-        let mut next_state = SetSocket;
+        let mut next_state = SetUpSender;
 
         // Top panel with title and subtitle.
         egui::TopBottomPanel::top("title")
@@ -677,7 +651,7 @@ pub mod ui {
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
                 ui.add_space(8.0);
                 if ui.add(Button::new("CONTINUE")).clicked() {
-                    next_state = ServerSideConnection;
+                    next_state = Sending;
                 }
             }
             else {

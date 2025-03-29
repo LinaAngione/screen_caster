@@ -5,10 +5,9 @@ edition = "2021"
 
 [dependencies]
 
-xcap = "0.3.3"
+xcap = "0.4.1"
 egui = "0.31.0"
 eframe = "0.31.0"
 image = "0.25.2"
 tokio = { version = "1.43.0", features = ["full"] }
 local-ip-address = "0.6.3"
-flate2 = "1.0"
