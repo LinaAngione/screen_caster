@@ -6,13 +6,14 @@ pub mod state{
     use crate::quality::quality::Quality;
     use crate::state_handler::state::State::*;
     use crate::ui::ui::{key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, set_socket_ui, write_ip_ui};
-    use crate::{MyApp, FRAMERATE, WAIT_FRAME};
+    use crate::{MyApp, FRAMERATE};
     use eframe::epaint::textures::TextureOptions;
     use eframe::epaint::ColorImage;
     use egui::ViewportCommand::Fullscreen;
     use std::sync::Arc;
     use std::time::Instant;
     use image::{RgbImage};
+    use tokio::io;
     use tokio::net::{TcpListener, TcpStream};
     use tokio::runtime::Runtime;
     use tokio::sync::Mutex;
@@ -46,8 +47,8 @@ pub mod state{
         sender_setup_finished: bool,
         sender_setup_handle: Option<JoinHandle<(Sender, TcpListener)>>,
         listener: Option<TcpListener>,
-        accept_connection_handler: Option<JoinHandle<(TcpStream, SocketAddr)>>,
-        receivers_number: usize,
+        accept_connection_handler: Option<JoinHandle<io::Result<(TcpStream, SocketAddr)>>>,
+        receivers_number: usize, //used to avoid locking receivers list to check the length
 
         //receiver exclusive
         receiver: Option<Arc<Mutex<Receiver>>>,
@@ -100,11 +101,11 @@ pub mod state{
         pub fn run(&mut self, ctx:  &egui::Context, app: &mut MyApp) {
 
             self.previous_state = self.state.clone();
-
             let s = &self.state;
+
             match s {
+
                 MainMenu => {
-                    //self.set_to_default();
                     self.state = main_menu_ui(ctx);
                 }
 
@@ -127,68 +128,61 @@ pub mod state{
                 }
 
                 Sending => {
-                    //add new receiver
 
+                    //todo send flag that tells receiver to black the screen
+                    //if app.keys.key_pressed("HIDE") {
+                    //}
 
-                    if app.keys.key_pressed("HIDE") {
-                        //todo send flag that tells receiver to black the screen
+                    //start a thread that waits for a new receiver to join
+                    if self.listener.is_some() && self.receivers_number < MAX_CLIENTS {
+                        let listener = self.listener.take().unwrap();
+                        self.accept_connection_handler = Some(self.runtime.spawn(async move {listener.accept().await}));
                     }
-                    else if app.timer.elapsed() >= WAIT_FRAME {
-
-                        //accept new connections
-                        if self.listener.is_some() && self.receivers_number < MAX_CLIENTS {
-                            let listener = self.listener.take().unwrap();
-                            self.accept_connection_handler = Some(self.runtime.spawn(async move {listener.accept().await.expect("Error while accepting new connection")}));
-                        }
-                        else {
-                            if let Some(handle) = self.accept_connection_handler.take() {
-                                if handle.is_finished() {
-                                    let (socket, addr) = self.runtime.block_on(async { handle.await.unwrap() });
-                                    println!("Accepted connection from {}", addr);
-                                    let sender_clone = self.sender.clone().unwrap();
-                                    let mut lock = self.runtime.block_on(async {  sender_clone.lock().await });
-                                    lock.add_receiver(socket);
-                                    self.receivers_number = lock.number_of_receivers();
-                                }
-                                else {
-                                    self.accept_connection_handler = Some(handle);
-                                }
+                    //if thread end -> add new receiver to the list
+                    if self.accept_connection_handler.is_some() {
+                        if self.accept_connection_handler.as_ref().unwrap().is_finished() {
+                            let handle = self.accept_connection_handler.take().unwrap();
+                            if let Ok((socket, addr)) = self.runtime.block_on(async { handle.await.unwrap() }) {
+                                println!("Accepted connection from {}", addr);
+                                let sender_clone = self.sender.clone().unwrap();
+                                let mut lock = self.runtime.block_on(async { sender_clone.lock().await });
+                                lock.add_receiver(socket);
+                                self.receivers_number = lock.number_of_receivers();
                             }
                         }
-
-
-                        //capture, display and send screen image
-                        if let Ok(mut img) = capture(&app.monitor) {
-                            //crop image if necessary to previously selected area
-                            if let Some(rect) = app.crop {
-                                img = crop_image(&img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
-                            }
-
-                            //set image as texture after conversion in the appropriate format(ColorImage)
-                            app.texture = Some(ctx.load_texture("image_texture", as_color_image(img.clone()), TextureOptions::LINEAR));
-                            //reset timer that control framerate
-                            app.timer = Instant::now();
-
-
-                            let mut compressed_image = compress_image(&img, 50);
-
-                            //todo remove
-                            println!("original size: {}", img.as_raw().len());
-                            println!("compressed size: {}", compressed_image.len());
-                            println!("compression rate {}", img.as_raw().len() as f32 / compressed_image.len() as f32);
-
-                            // Spawn an asynchronous task to send the image to the peer.
-                            let sender_arc = self.sender.clone().unwrap();
-                            self.runtime.spawn(async move {
-                                //convert image in raw bytes and prepend dimensions
-                                let mut packet_payload = img.width().to_be_bytes().to_vec();
-                                packet_payload.append(&mut img.height().to_be_bytes().to_vec());
-                                packet_payload.append(&mut compressed_image);
-                                sender_arc.lock().await.send_all(&packet_payload).await;
-                            });
-                        }
                     }
-                    self.state = sender_ui(ctx, app);
+
+                   //capture, display and send screen image
+                   if let Ok(mut img) = capture(&app.monitor) {
+                       //crop image if necessary to previously selected area
+                       if let Some(rect) = app.crop {
+                           img = crop_image(&img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
+                       }
+
+                       // Spawn an asynchronous task to compress and send the image to the peer.
+                       let sender_arc = self.sender.clone().unwrap();
+                       let image_clone = img.clone();
+                       self.runtime.spawn(async move {
+
+                           //image compression
+                           let mut compressed_image = compress_image(&image_clone, 25 /*quality*/);
+                           let mut compressed_size = compressed_image.len() as u64;
+
+                           //convert image in raw bytes and prepend size
+                           let mut packet_payload = compressed_size.to_be_bytes().to_vec();
+                           packet_payload.append(&mut compressed_image);
+
+                           //sending fun
+                           sender_arc.lock().await.send_all(&packet_payload).await;
+                       });
+
+                       //set image as texture after conversion in the appropriate format(ColorImage)
+                       app.texture = Some(ctx.load_texture("image_texture", as_color_image(img), TextureOptions::LINEAR));
+                       //reset timer that control framerate
+                       app.timer = Instant::now();
+                   }
+
+                   self.state = sender_ui(ctx, app);
                 }
 
                 ConnectReceiver => {
@@ -224,9 +218,7 @@ pub mod state{
                         //we first need to detach the handle from the StateHandler
                         let handle = self.get_image_handle.take().unwrap();
                         if handle.is_finished() {
-                            println!("receiver");
                             img = Some(self.runtime.block_on(async { handle.await.unwrap() }));
-                            println!("not blocked");
                         } else {
                             //image is not yet ready so we put the handle back in the data struct
                             self.get_image_handle = Some(handle);
@@ -236,7 +228,6 @@ pub mod state{
                     //display image one screen
                     if !app.keys.key_pressed("PAUSE") {
                         if let Some(img) = img {
-                            println!("displaying image of size: {}:{}", img.width(), img.height());
                             //set image as texture after conversion in the appropriate format(ColorImage)
                             app.texture = Some(ctx.load_texture("image_texture", as_color_image(img.clone()), TextureOptions::LINEAR));
                         }

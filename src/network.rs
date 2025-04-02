@@ -4,6 +4,7 @@ pub mod network {
     use local_ip_address::local_ip;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
+    use crate::capture::capture::decompress_image;
 
     pub(crate) const MAX_CLIENTS: usize = 6;
     pub const USER_TYPE_RECEIVER:usize = 0;
@@ -32,9 +33,7 @@ pub mod network {
 
         /// send the image to every receiver connected
         pub async fn send_all(&mut self, payload: &[u8]){
-
             for socket in &mut self.sockets {
-                println!("SERVER: sending image to {}", socket.peer_addr().unwrap());
                 socket.write_all(&payload).await.unwrap();
             }
         }
@@ -74,39 +73,22 @@ pub mod network {
             }
         }
 
-        ssss
-        //todo probabilmente c'è bisogno di inviare lato server la dimensione dell immagine COMPRESSA
-        // (oppure cercare se c'è un modo di distingure i pacchetti tra loro in TCP)
-
-
         pub async fn get_image(&mut self) -> RgbImage {
 
-            let image_dim_buffer = &mut [0u8; 8]; // read u32 width and u32 height;
-            println!("RECEIVER: waiting image");
-            let data_len = self.socket.read_exact(image_dim_buffer).await.unwrap();
-            println!("RECEIVED: received {} bytes", data_len);
-            //first 64 bit are reserved for the image size
-            let width = u32::from_be_bytes(image_dim_buffer[0..4].try_into().unwrap());
-            let height = u32::from_be_bytes(image_dim_buffer[4..8].try_into().unwrap());
-            for b in image_dim_buffer {
-                println!("{}", b);
-            }
-            println!("RECEIVER: image dimension is {}x{}", width, height);
-            assert_eq!(width, 1920); //todo test to remove
-            assert_eq!(height, 1080);
-            let byte_to_read:usize = (width * height * 3) as usize;
-            let mut image_vec = Vec::new();
-            let mut buffer = vec![0u8; byte_to_read];
-            loop {
-                let len = self.socket.read_exact(&mut buffer).await.unwrap();
-                println!("RECEIVER: read {} bytes", len);
-                image_vec.append(&mut buffer[0..len].to_vec());
-                if image_vec.len() >= byte_to_read {break}
-            }
+            //read compressed data sent length by Sender
+            let image_dim_buffer = &mut [0u8; 8];
+            let _ = self.socket.read_exact(image_dim_buffer).await.unwrap();
+            let size = u64::from_be_bytes(image_dim_buffer[0..8].try_into().unwrap()) as usize;
 
-            println!("RECEIVER: received image of size {} bytes, w: {}, h: {}", image_vec.len(), width, height);
-            let img = RgbImage::from_raw(width, height, image_vec.to_vec()).expect("error creating Rgb image");
-            img
+            //preparing buffer to read image
+            let mut image_vec = Vec::new();
+            let mut buffer = vec![0u8; size];
+
+            //read image
+            let len = self.socket.read_exact(&mut buffer).await.unwrap();
+            image_vec.append(&mut buffer[0..len].to_vec());
+
+            decompress_image(&image_vec)
         }
     }
 

@@ -179,9 +179,6 @@ pub mod capture {
         let mut buf = Vec::new();
         let mut cursor = Cursor::new(&mut buf);
 
-        // Convert RgbImage to DynamicImage to ensure compatibility
-        //let dynamic_img = DynamicImage::ImageRgb8(img.clone());
-
         // Create a JPEG encoder with specified quality
         let mut encoder = JpegEncoder::new_with_quality(&mut cursor, quality);
 
@@ -196,7 +193,7 @@ pub mod capture {
         buf
     }
 
-    fn decompress_image(jpeg_data: &[u8]) -> RgbImage {
+    pub fn decompress_image(jpeg_data: &[u8]) -> RgbImage {
         let cursor = Cursor::new(jpeg_data);
         let dynamic_img = image::load(cursor, Jpeg).expect("Failed to decode image");
         dynamic_img.into_rgb8()

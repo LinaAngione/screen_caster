@@ -140,7 +140,7 @@ impl App for MyApp {
         ctx.set_visuals(Visuals::dark());
 
         //run current state routine
-        let mut state_machine = std::mem::replace(&mut self.state_handler, /*dummy SM*/StateHandler::new());
+        let mut state_machine = std::mem::replace(&mut self.state_handler, /*dummy SH*/ StateHandler::new());
         state_machine.run(ctx, self);
         self.state_handler = state_machine;
 
