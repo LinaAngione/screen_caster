@@ -1,7 +1,4 @@
-/target/debug
-target/release/.fingerprint
-/target/release/deps
-/target/release/build
-/target/release/examples
-/target/release/incremental
-/unused_files
+/target/
+target/release/screen_caster.d
+target/release/screen_caster.exe
+target/release/screen_caster.pdb
