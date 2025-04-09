@@ -52,37 +52,35 @@ pub mod ui {
         let mut next_state = Sending;
 
         //handle hotkeys
-        app.keys.update_keys_on_press(ctx);
-
-        egui::TopBottomPanel::top("title")
-            .exact_height(TOP_PANEL_HEIGHT)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.add_space(8.0);
-                ui.heading("STREAMING");
-            });
-
-        egui::SidePanel::left("buttons")
-            .exact_width(SIDE_PANEL_WIDTH)
-            .resizable(false)
-            .show(ctx, |ui| {
-
+        //app.keys.update_keys_on_press(ctx);
+            egui::TopBottomPanel::top("title")
+                .exact_height(TOP_PANEL_HEIGHT)
+                .resizable(false)
+                .show(ctx, |ui| {
                     ui.add_space(8.0);
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
+                    ui.heading("STREAMING");
+                });
 
-                if ui.add(Button::new("RESIZE")).clicked() {
-                    app.drag = MouseDragHandler::default();
-                    next_state = PortionSelection;
-                }
-                ui.add_space(8.0);
-                if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
-                    app.crop = None;
-                }
-                ui.add_space(8.0);
-                if ui.add(Button::new("MAIN MENU")).clicked() {
-                    next_state = MainMenu;
-                }
-            });
+            egui::SidePanel::left("buttons")
+                .exact_width(SIDE_PANEL_WIDTH)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add_space(8.0);
+                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
+
+                    if ui.add(Button::new("RESIZE")).clicked() {
+                        app.drag = MouseDragHandler::default();
+                        next_state = PortionSelection;
+                    }
+                    ui.add_space(8.0);
+                    if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
+                        app.crop = None;
+                    }
+                    ui.add_space(8.0);
+                    if ui.add(Button::new("MAIN MENU")).clicked() {
+                        next_state = MainMenu;
+                    }
+                });
 
         video_ui(ctx, app);
         next_state
@@ -92,15 +90,14 @@ pub mod ui {
         let mut next_state = Receiving;
 
         //handle hotkeys
-         app.keys.update_keys_on_press(ctx);
+        // app.keys.update_keys_on_press(ctx);
 
         //toggle fullscreen
         if app.keys.key_pressed("FULLSCREEN") {
             *fullscreen = !fullscreen.clone();
             ctx.send_viewport_cmd(Fullscreen(*fullscreen));
         }
-
-        if !*fullscreen {
+       else if !*fullscreen {
             egui::TopBottomPanel::top("title")
                 .exact_height(TOP_PANEL_HEIGHT)
                 .resizable(false)
@@ -360,9 +357,9 @@ pub mod ui {
                     ui.centered_and_justified(|ui| {
                         ui.heading("Press any key...");
                     });
-                    if app.keys.change_key(name, ctx) {
+                   /* if app.keys.change_key(name, ctx) {
                         app.changing_keys = None;
-                    }
+                    }*/
                 }
             }
         });

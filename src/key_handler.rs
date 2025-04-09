@@ -1,19 +1,20 @@
 pub mod key {
     use std::ops::Deref;
     use egui::{Context, Key};
+    use crate::GlobalHotkey;
 
     pub struct AppKey {
-        key: Key,
+        key: GlobalHotkey,
         name: String,
         pressed: bool,
     }
 
     impl AppKey {
-        fn new(key: Key, name: String, pressed: bool) -> Self {
+        fn new(key: GlobalHotkey, name: String, pressed: bool) -> Self {
             Self { key, name, pressed }
         }
 
-        pub fn key(&self) -> &Key {
+        pub fn key(&self) -> &GlobalHotkey {
             &self.key
         }
 
@@ -46,7 +47,7 @@ pub mod key {
             }
         }
 
-        pub fn add_key(&mut self, key: Key, name: String, pressed: bool) {
+        pub fn add_key(&mut self, key: GlobalHotkey, name: String, pressed: bool) {
             self.vec.push(AppKey::new(key, name, pressed));
         }
 
@@ -67,15 +68,15 @@ pub mod key {
         pub fn update_keys_on_press(&mut self, ctx: &Context) {
             ctx.input(|i| {
                 for k in &mut self.vec {
-                    if i.key_pressed(k.key) {
+                   /* if i.key_pressed(k.key) {
                         k.pressed = !k.pressed;
-                    }
+                    }*/
                 }
             });
         }
 
         //return true if key change
-        pub fn change_key(&mut self, name: String, ctx: &Context) -> bool {
+     /*   pub fn change_key(&mut self, name: String, ctx: &Context) -> bool {
             ctx.input(|i| {
                 for key in Key::ALL {
                     if i.key_pressed(key.clone()) {
@@ -85,7 +86,7 @@ pub mod key {
                 };
                 false
             })
-        }
+        }*/
     }
 
     impl Deref for KeyHandler {

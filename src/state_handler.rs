@@ -55,7 +55,6 @@ pub mod state{
         receiver_setup_finished: bool,
         receiver_setup_handle: Option<JoinHandle<Receiver>>,
         get_image_handle: Option<JoinHandle<RgbImage>>,
-
         image_buffer: Arc<Mutex<ColorImage>>,
         img_id: u32,
         client_msg_handle: Option<JoinHandle<(u8, String)>>,

@@ -34,6 +34,7 @@ pub mod network {
         /// send the image to every receiver connected
         pub async fn send_all(&mut self, payload: &[u8]){
             for socket in &mut self.sockets {
+
                 socket.write_all(&payload).await.unwrap();
             }
         }
@@ -79,7 +80,6 @@ pub mod network {
             let image_dim_buffer = &mut [0u8; 8];
             let _ = self.socket.read_exact(image_dim_buffer).await.unwrap();
             let size = u64::from_be_bytes(image_dim_buffer[0..8].try_into().unwrap()) as usize;
-
             //preparing buffer to read image
             let mut image_vec = Vec::new();
             let mut buffer = vec![0u8; size];
@@ -90,6 +90,7 @@ pub mod network {
 
             decompress_image(&image_vec)
         }
+
     }
 
 }
