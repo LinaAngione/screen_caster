@@ -8,14 +8,22 @@ pub mod ui {
     use egui::load::SizedTexture;
     use egui::ViewportCommand::Fullscreen;
     use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
+    use egui::accesskit::Role::Main;
     use crate::quality::quality::Quality;
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 85.0;
 
-    pub fn main_menu_ui(ctx: &Context) -> State {
+    pub fn main_menu_ui(ctx: &Context,app: &mut MyApp) -> State {
         let mut next_state = MainMenu;
 
+        if(app.escape==true){
+
+            //esci dall'appl
+
+            app.escape=false;
+
+        }
         egui::SidePanel::left("buttons")
             .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
@@ -51,37 +59,65 @@ pub mod ui {
     pub fn sender_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = Sending;
 
-        //handle hotkeys
-        //app.keys.update_keys_on_press(ctx);
-            egui::TopBottomPanel::top("title")
-                .exact_height(TOP_PANEL_HEIGHT)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    ui.add_space(8.0);
-                    ui.heading("STREAMING");
-                });
-
-            egui::SidePanel::left("buttons")
-                .exact_width(SIDE_PANEL_WIDTH)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    ui.add_space(8.0);
-                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
-
-                    if ui.add(Button::new("RESIZE")).clicked() {
-                        app.drag = MouseDragHandler::default();
-                        next_state = PortionSelection;
-                    }
-                    ui.add_space(8.0);
-                    if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
-                        app.crop = None;
-                    }
-                    ui.add_space(8.0);
-                    if ui.add(Button::new("MAIN MENU")).clicked() {
-                        next_state = MainMenu;
+        if app.fullscreen {
+            /**fullscreen = !fullscreen.clone();
+                                                            ctx.send_viewport_cmd(Fullscreen(*fullscreen));*/
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.centered_and_justified(|ui| {
+                    if let Some(texture) = &app.texture {
+                        let size = texture.size_vec2();
+                        ui.image(texture);
                     }
                 });
+            });
+        }
+        else if(app.escape==true){
 
+            next_state=MonitorSelection;
+            app.escape=false;
+
+        }
+       else if(app.resize==true){
+
+
+            next_state=PortionSelection;
+            app.resize=false;
+
+        }
+       else {
+           //handle hotkeys
+           //app.keys.update_keys_on_press(ctx);
+           egui::TopBottomPanel::top("title")
+               .exact_height(TOP_PANEL_HEIGHT)
+               .resizable(false)
+               .show(ctx, |ui| {
+                   ui.add_space(8.0);
+                   ui.heading("STREAMING");
+               });
+
+           egui::SidePanel::left("buttons")
+               .exact_width(SIDE_PANEL_WIDTH)
+               .resizable(false)
+               .show(ctx, |ui| {
+                   ui.add_space(8.0);
+                   ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
+
+                   if ui.add(Button::new("RESIZE")).clicked() {
+                       app.drag = MouseDragHandler::default();
+                       next_state = PortionSelection;
+                   }
+                   ui.add_space(8.0);
+                   if ui.add(Button::new("FULL SIZE")).clicked() {
+                  /* if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
+                       app.crop = None;*/
+                       app.fullscreen=true;
+                   }
+                   ui.add_space(8.0);
+                   if ui.add(Button::new("MAIN MENU")).clicked() {
+                       next_state = MainMenu;
+                   }
+               });
+       }
         video_ui(ctx, app);
         next_state
     }
@@ -93,11 +129,23 @@ pub mod ui {
         // app.keys.update_keys_on_press(ctx);
 
         //toggle fullscreen
-        if app.keys.key_pressed("FULLSCREEN") {
-            *fullscreen = !fullscreen.clone();
-            ctx.send_viewport_cmd(Fullscreen(*fullscreen));
+        if app.fullscreen {
+            /**fullscreen = !fullscreen.clone();
+            ctx.send_viewport_cmd(Fullscreen(*fullscreen));*/
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.centered_and_justified(|ui| {
+                    if let Some(texture) = &app.texture {
+                        let size = texture.size_vec2();
+                        ui.image(texture);
+                    }
+                });
+            });
         }
-       else if !*fullscreen {
+            else if(app.escape){
+                next_state=ConnectReceiver;
+                app.escape=false;
+            }
+            else if !*fullscreen {
             egui::TopBottomPanel::top("title")
                 .exact_height(TOP_PANEL_HEIGHT)
                 .resizable(false)
@@ -136,6 +184,11 @@ pub mod ui {
     pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>) -> State {
         let mut next_state = MonitorSelection;
 
+        if(app.escape){
+
+            next_state=MainMenu;
+            app.escape=false;
+        }
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT * 2.0)
             .resizable(false)
@@ -307,7 +360,13 @@ pub mod ui {
 
     pub fn key_customization_ui(ctx: &Context, app: &mut MyApp) -> State{
         let mut next_state = KeysCustomization;
+        if(app.escape==true){
 
+            next_state=MainMenu;
+
+            app.escape=false;
+
+        }
         egui::TopBottomPanel::top("top_panel")
             .exact_height(TOP_PANEL_HEIGHT)
             .resizable(false)
@@ -425,12 +484,19 @@ pub mod ui {
     /// - Non-digit characters are filtered out.
     /// - When a segment reaches 3 digits, auto-advance is scheduled for the next frame.
     /// - When "ENTER" is clicked, leading zeros are removed from each segment.
-    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String)) -> (bool, Option<String>, bool) {
+    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String)) -> (bool, Option<String>, bool,State) {
+        let mut next_state=ConnectReceiver;
         let mut inserted_addr = None;
         app.keys.update_keys_on_press(ctx);
         let mut abort = false;
         let mut enter_pressed = false;
 
+        if(app.escape){
+
+            next_state=MainMenu;
+            app.escape=false;
+
+        }
         // Top panel with title and subtitle.
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT + 30.0) // Increased height for two lines.
@@ -451,7 +517,8 @@ pub mod ui {
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
                 ui.add_space(8.0);
                 if ui.add(Button::new("MAIN MENU")).clicked() {
-                    abort = true;
+                    //abort = true;
+                    next_state=MainMenu;
                 }
             });
 
@@ -557,7 +624,7 @@ pub mod ui {
                 })
             });
         });
-        (enter_pressed, inserted_addr, abort)
+        (enter_pressed, inserted_addr, abort,next_state)
     }
 
 /*
@@ -615,10 +682,15 @@ pub mod ui {
         next_state
     }
 */
-    pub fn set_socket_ui(ctx: &Context, ready: bool) -> State {
+    pub fn set_socket_ui(ctx: &Context, ready: bool,app: &mut MyApp) -> State {
 
         let mut next_state = SetUpSender;
+         if(app.escape==true){
 
+            next_state=MonitorSelection;
+            app.escape=false;
+
+        }
         // Top panel with title and subtitle.
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT + 30.0) // Increased height for two lines.

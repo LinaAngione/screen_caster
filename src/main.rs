@@ -37,6 +37,7 @@ pub enum GlobalHotkey {
     WhiteMonitor,
     Escape,
     Fullscreen,
+    Resize,
 }
 impl Default for MouseDragHandler {
     fn default() -> Self {
@@ -117,9 +118,11 @@ struct MyApp {
     changing_keys: Option<(String, GlobalHotkey)>,
     state_handler: StateHandler,
     hotkey_receiver: Receiver<GlobalHotkey>, // Ricevitore degli eventi hotkey
-    show_white_screen: bool,                  // Per attivare lo schermo bianco
+    show_white_screen: bool,                 // Per attivare lo schermo bianco
+    fullscreen: bool,
     paused: bool,
     escape:bool,
+    resize:bool,
 }
 
 impl MyApp {
@@ -135,6 +138,7 @@ impl MyApp {
         keys.add_key(GlobalHotkey::Pause,"PAUSE".to_string(),false);
         keys.add_key(GlobalHotkey::WhiteMonitor,"HIDE".to_string(),false);
         keys.add_key(GlobalHotkey::Escape,"TERMINATE".to_string(),false);
+        keys.add_key(GlobalHotkey::Resize,"RESIZE".to_string(),false);
         keys.add_key(GlobalHotkey::Fullscreen,"FULLSCREEN".to_string(),false);
         // Avvia il thread di polling con device_query
         start_device_query_thread(hotkey_sender);
@@ -152,8 +156,10 @@ impl MyApp {
             state_handler: StateHandler::new(),
             hotkey_receiver,
             show_white_screen: false,
+            fullscreen:false,
             paused: false,
             escape:false,
+            resize:false,
         }
     }
 }
@@ -178,7 +184,12 @@ impl App for MyApp {
                     self.escape = !self.escape; // Toggle dello schermo bianco
                     println!("Hotkey Escape attivato!");
                 }
+                GlobalHotkey::Resize => {
+                    self.resize=!self.resize;
+                    println!("Hotkey Fullscreen attivato!");
+                }
                 GlobalHotkey::Fullscreen => {
+                    self.fullscreen=!self.fullscreen;
                     println!("Hotkey Fullscreen attivato!");
                 }
             }
@@ -204,8 +215,9 @@ impl App for MyApp {
             // Flag per evitare di inviare eventi ripetuti mentre il tasto è tenuto premuto
             let mut was_pause = false;
             let mut was_w = false;
-            let mut was_r = false;
-            let mut was_i = false;
+            let mut was_esc = false;
+            let mut was_f = false;
+            let mut was_r=false;
 
             loop {
                 let keys = device_state.get_keys();
@@ -236,26 +248,37 @@ impl App for MyApp {
 
                 // Verifica il tasto ESC per Escape
                 if keys.contains(&Keycode::Escape) {
-                    if !was_r {
+                    if !was_esc {
                         if hotkey_sender.send(GlobalHotkey::Escape).is_err() {
+                            break;
+                        }
+                        was_esc = true;
+                    }
+                } else {
+                    was_esc = false;
+                }
+
+                // Verifica il tasto F per Fullscreen
+                if keys.contains(&Keycode::F) {
+                    if !was_f {
+                        if hotkey_sender.send(GlobalHotkey::Fullscreen).is_err() {
+                            break;
+                        }
+                        was_f = true;
+                    }
+                } else {
+                    was_f = false;
+                }
+                // Verifica il tasto F per Resize
+                if keys.contains(&Keycode::R) {
+                    if !was_r {
+                        if hotkey_sender.send(GlobalHotkey::Resize).is_err() {
                             break;
                         }
                         was_r = true;
                     }
                 } else {
                     was_r = false;
-                }
-
-                // Verifica il tasto F per Fullscreen
-                if keys.contains(&Keycode::F) {
-                    if !was_i {
-                        if hotkey_sender.send(GlobalHotkey::Fullscreen).is_err() {
-                            break;
-                        }
-                        was_i = true;
-                    }
-                } else {
-                    was_i = false;
                 }
 
                 // Sleep per limitare il polling (modifica l'intervallo in base alle tue necessità)

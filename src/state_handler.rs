@@ -105,7 +105,7 @@ pub mod state{
             match s {
 
                 MainMenu => {
-                    self.state = main_menu_ui(ctx);
+                    self.state = main_menu_ui(ctx,app);
                 }
 
                 SetUpSender => {
@@ -123,7 +123,7 @@ pub mod state{
                             self.sender_setup_finished = true;
                         }
                     }
-                    self.state = set_socket_ui(ctx, self.sender_setup_finished);
+                    self.state = set_socket_ui(ctx, self.sender_setup_finished,app);
                 }
 
                 Sending => {
@@ -186,7 +186,8 @@ pub mod state{
 
                 ConnectReceiver => {
                     //todo choose to remove or keep _abort_to_main_menu
-                    let (ip_ready, server_address, _abort_to_main_menu) = write_ip_ui(ctx, app, &mut self.tmp_addr);
+                    let (ip_ready, server_address, _abort_to_main_menu, state) = write_ip_ui(ctx, app, &mut self.tmp_addr);
+                    self.state=state;
                     if ip_ready && self.receiver_setup_handle.is_none() {
                         if server_address.is_some() {
                             self.receiver_setup_handle = Some(self.runtime.spawn(Receiver::new(SocketAddr::from_str(server_address.unwrap().as_str()).unwrap())));
