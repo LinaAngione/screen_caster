@@ -3,7 +3,6 @@ mod ui;
 mod state_handler;
 mod key_handler;
 mod network;
-mod quality;
 
 use std::env;
 use crate::capture::capture::{primary_monitor};

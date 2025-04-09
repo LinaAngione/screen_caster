@@ -1,7 +1,7 @@
 pub mod capture {
-    use std::io::Cursor;
+    use std::io::{Cursor, Error};
     use egui::{pos2, ColorImage};
-    use image::{DynamicImage, ExtendedColorType, GenericImageView, ImageFormat, RgbImage, Rgba};
+    use image::{DynamicImage, ExtendedColorType, GenericImageView, ImageError, ImageFormat, RgbImage, Rgba};
     use image::codecs::jpeg::JpegEncoder;
     use image::ImageFormat::Jpeg;
     use xcap::image::{RgbaImage};
@@ -193,10 +193,10 @@ pub mod capture {
         buf
     }
 
-    pub fn decompress_image(jpeg_data: &[u8]) -> RgbImage {
+    pub fn decompress_image(jpeg_data: &[u8]) -> Result<RgbImage, ImageError> {
         let cursor = Cursor::new(jpeg_data);
-        let dynamic_img = image::load(cursor, Jpeg).expect("Failed to decode image");
-        dynamic_img.into_rgb8()
+        let dynamic_img = image::load(cursor, Jpeg)?;
+        Ok(dynamic_img.into_rgb8())
     }
 
 

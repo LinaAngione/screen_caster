@@ -1,6 +1,6 @@
 pub mod ui {
     use crate::capture::capture::get_monitors;
-    use crate::network::network::{Receiver, MAX_CLIENTS};
+    use crate::network::network::{Quality, Receiver, MAX_CLIENTS};
     use crate::state_handler::state::State::*;
     use crate::state_handler::state::{State};
     use crate::{MouseDragHandler, MyApp};
@@ -8,7 +8,6 @@ pub mod ui {
     use egui::load::SizedTexture;
     use egui::ViewportCommand::Fullscreen;
     use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
-    use crate::quality::quality::Quality;
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 85.0;
@@ -125,9 +124,10 @@ pub mod ui {
                     egui::ComboBox::from_label("QUALITY")
                         .width(2.0)
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(quality, Quality::HIGH, "HIGH");
-                            ui.selectable_value(quality, Quality::MED, "MID").clicked();
-                            ui.selectable_value(quality, Quality::LOW, "LOW").clicked();
+                            ui.selectable_value(quality, Quality::Low, "Low");
+                            ui.selectable_value(quality, Quality::Normal, "Base");
+                            ui.selectable_value(quality, Quality::High, "High");
+                            ui.selectable_value(quality, Quality::Max, "Best");
                         });
                 });
         }
@@ -484,7 +484,7 @@ pub mod ui {
                     let ip3_id = ui.make_persistent_id("ip3");
 
                     // Process first IP segment.
-                    let resp0 = ui.add(
+                    ui.add(
                         egui::TextEdit::singleline(&mut addr.0)
                             .desired_width(field_width)
                             .id(ip0_id),
@@ -494,7 +494,7 @@ pub mod ui {
                     ui.label(".");
 
                     // Process second IP segment.
-                    let resp1 = ui.add(
+                    ui.add(
                         egui::TextEdit::singleline(&mut addr.1)
                             .desired_width(field_width)
                             .id(ip1_id),
@@ -504,7 +504,7 @@ pub mod ui {
                     ui.label(".");
 
                     // Process third IP segment.
-                    let resp2 = ui.add(
+                    ui.add(
                         egui::TextEdit::singleline(&mut addr.2)
                             .desired_width(field_width)
                             .id(ip2_id),
@@ -661,6 +661,28 @@ pub mod ui {
         });
 
 
+
+        next_state
+    }
+
+
+    pub fn connection_closed_ui(ctx: &Context) -> State {
+        let mut next_state = ConnectionClosed;
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.add_space(ui.available_height() * 0.4);
+            ui.vertical_centered(|ui| {
+                ui.heading(RichText::new("stream closed").size(ui.available_width() * 0.08));
+            });
+            ui.add_space(8.0);
+            ui.vertical_centered(|ui| {
+                let visual = ui.visuals_mut();
+                visual.widgets.active.weak_bg_fill = Color32::LIGHT_GREEN;
+                if ui.add(Button::new("MainMenu")).clicked() {
+                    next_state = MainMenu;
+                }
+            });
+        });
 
         next_state
     }

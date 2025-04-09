@@ -1,25 +1,25 @@
 pub mod state{
-    use std::net::SocketAddr;
-    use std::str::FromStr;
     use crate::capture::capture::{as_color_image, capture, compress_image, crop_image, screenshot_monitors};
     use crate::network::network::*;
-    use crate::quality::quality::Quality;
     use crate::state_handler::state::State::*;
-    use crate::ui::ui::{key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, set_socket_ui, write_ip_ui};
+    use crate::ui::ui::{connection_closed_ui, key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, set_socket_ui, write_ip_ui};
     use crate::{MyApp, FRAMERATE};
     use eframe::epaint::textures::TextureOptions;
     use eframe::epaint::ColorImage;
     use egui::ViewportCommand::Fullscreen;
+    use image::{Pixel, RgbImage};
+    use std::net::SocketAddr;
+    use std::str::FromStr;
     use std::sync::Arc;
-    use std::time::Instant;
-    use image::{RgbImage};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+    use std::time::{Duration, Instant, SystemTime};
     use tokio::io;
     use tokio::net::{TcpListener, TcpStream};
     use tokio::runtime::Runtime;
     use tokio::sync::Mutex;
     use tokio::task::JoinHandle;
 
-    pub const CLOSE_CONNECTION_CODE: u8 = 22;
 
     #[derive(Ord, PartialOrd, Eq, PartialEq, Clone, Debug)]
     pub enum State
@@ -32,6 +32,7 @@ pub mod state{
         Sending,
         ConnectReceiver,
         Receiving,
+        ConnectionClosed
     }
 
     pub struct StateHandler {
@@ -39,7 +40,6 @@ pub mod state{
         previous_state: State,
         monitor_count: usize,
         runtime: Runtime,
-        pending_auto_advance: Option<egui::Id>, //to move to next box while inserting ip address
         tmp_addr: (String, String, String, String, String),
 
         //sender exclusive
@@ -47,23 +47,26 @@ pub mod state{
         sender_setup_finished: bool,
         sender_setup_handle: Option<JoinHandle<(Sender, TcpListener)>>,
         listener: Option<TcpListener>,
-        accept_connection_handler: Option<JoinHandle<io::Result<(TcpStream, SocketAddr)>>>,
-        receivers_number: usize, //used to avoid locking receivers list to check the length
+        accept_connection_handler: Option<JoinHandle<io::Result<((TcpStream, SocketAddr), TcpListener)>>>,
+        cancel_accept_connection: Arc<AtomicBool>,
+        sender_quality_handler: Option<JoinHandle<()>>,
 
         //receiver exclusive
         receiver: Option<Arc<Mutex<Receiver>>>,
         receiver_setup_finished: bool,
         receiver_setup_handle: Option<JoinHandle<Receiver>>,
-        get_image_handle: Option<JoinHandle<RgbImage>>,
+        get_image_handle: Option<JoinHandle<Result<RgbImage, u64>>>,
+        quality: Quality,
 
         image_buffer: Arc<Mutex<ColorImage>>,
         img_id: u32,
         client_msg_handle: Option<JoinHandle<(u8, String)>>,
 
+        previous_image_size: (u32, u32),
         receive_image_handle: Option<JoinHandle<()>>,
         fullscreen: bool,
-        quality: Quality,
-        shared_quality: Arc<Mutex<Quality>>,
+
+        reset: bool,
     }
 
     impl StateHandler {
@@ -76,14 +79,14 @@ pub mod state{
                 previous_state: MainMenu,
                 monitor_count: 0,
                 runtime,
-                pending_auto_advance: None,
                 tmp_addr: (String::new(), String::new(), String::new(), String::new(), String::new()),
                 sender: None,
                 sender_setup_finished: false,
                 sender_setup_handle: None,
                 listener: None,
                 accept_connection_handler: None,
-                receivers_number: 0,
+                cancel_accept_connection: Arc::new(AtomicBool::new(false)),
+                sender_quality_handler: None,
                 receiver: None,
                 image_buffer: Arc::new(Mutex::new(ColorImage::default())),
                 img_id: 0,
@@ -91,21 +94,47 @@ pub mod state{
                 receiver_setup_finished: false,
                 receive_image_handle: None,
                 fullscreen: false,
-                quality: Quality::HIGH,
-                shared_quality: Arc::new(Mutex::new(Quality::HIGH)),
                 receiver_setup_handle: None,
                 get_image_handle: None,
+                previous_image_size: (0,0),
+                quality: Quality::Normal,
+                reset: true,
             }
+        }
+
+        pub fn reset(&mut self) {
+            self.state = MainMenu;
+            self.previous_state = MainMenu;
+            self.monitor_count = 0;
+            self.tmp_addr = (String::new(), String::new(), String::new(), String::new(), String::new());
+            self.sender = None;
+            self.sender_setup_finished = false;
+            self.sender_setup_handle = None;
+            self.listener = None;
+            self.accept_connection_handler = None;
+            self.sender_quality_handler = None;
+            self.receiver = None;
+            self.image_buffer = Arc::new(Mutex::new(ColorImage::default()));
+            self.img_id = 0;
+            self.client_msg_handle = None;
+            self.receiver_setup_finished = false;
+            self.receive_image_handle = None;
+            self.fullscreen = false;
+            self.receiver_setup_handle = None;
+            self.get_image_handle = None;
+            self.previous_image_size = (0, 0);
+            self.quality = Quality::Normal;
+            self.reset = true;
         }
 
         pub fn run(&mut self, ctx:  &egui::Context, app: &mut MyApp) {
 
             self.previous_state = self.state.clone();
-            let s = &self.state;
 
-            match s {
+            match &self.state {
 
                 MainMenu => {
+                    if !self.reset { self.reset() };
                     self.state = main_menu_ui(ctx);
                 }
 
@@ -129,60 +158,71 @@ pub mod state{
 
                 Sending => {
 
-                    //todo send flag that tells receiver to black the screen
-                    //if app.keys.key_pressed("HIDE") {
-                    //}
-
                     //start a thread that waits for a new receiver to join
-                    if self.listener.is_some() && self.receivers_number < MAX_CLIENTS {
+                    if self.listener.is_some() {
                         let listener = self.listener.take().unwrap();
-                        self.accept_connection_handler = Some(self.runtime.spawn(async move {listener.accept().await}));
+                        let stop = self.cancel_accept_connection.clone();
+                        self.accept_connection_handler = Some(self.runtime.spawn(async move { Sender::wait_for_client(listener, stop).await }));
                     }
                     //if thread end -> add new receiver to the list
                     if self.accept_connection_handler.is_some() {
                         if self.accept_connection_handler.as_ref().unwrap().is_finished() {
                             let handle = self.accept_connection_handler.take().unwrap();
-                            if let Ok((socket, addr)) = self.runtime.block_on(async { handle.await.unwrap() }) {
+                            if let Ok(((socket, addr), listener)) = self.runtime.block_on(async {
+                                    handle.await.unwrap()
+                                }) {
                                 println!("Accepted connection from {}", addr);
                                 let sender_clone = self.sender.clone().unwrap();
                                 let mut lock = self.runtime.block_on(async { sender_clone.lock().await });
                                 lock.add_receiver(socket);
-                                self.receivers_number = lock.number_of_receivers();
+                                self.listener = Some(listener);
                             }
                         }
                     }
+/*
+                    //quality notification
+                    if self.sender_quality_handler.is_none() {
+                        let sender = self.sender.clone().unwrap();
+                        //thread that listen for image quality update from receivers
+                        self.sender_quality_handler = Some(self.runtime.spawn(Sender::get_quality_requests(sender)));
+                    }
+                    else {
+                        if self.sender_quality_handler.as_ref().unwrap().is_finished() {
+                            self.sender_setup_handle = None;
+                        }
+                    }
+*/
+                    //image handling
+                    if !app.keys.key_pressed("PAUSE") {
+                        //capture, display and send screen image
+                        if let Ok(mut img) = capture(&app.monitor) {
+                            //crop image if necessary to previously selected area
+                            if let Some(rect) = app.crop {
+                                img = crop_image(&img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
+                            }
 
-                   //capture, display and send screen image
-                   if let Ok(mut img) = capture(&app.monitor) {
-                       //crop image if necessary to previously selected area
-                       if let Some(rect) = app.crop {
-                           img = crop_image(&img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
-                       }
+                            // Spawn an asynchronous task to compress and send the image to the peer.
+                            let sender_arc = self.sender.clone().unwrap();
+                            let image_clone = img.clone();
+                            let hide = app.keys.key_pressed("HIDE");
+                            self.runtime.spawn(async move {
+                                if hide {
+                                    sender_arc.lock().await.send_code(HIDE_CODE).await;
+                                }
+                                else {
+                                    sender_arc.lock().await.send_image(image_clone).await;
+                                }
+                            });
 
-                       // Spawn an asynchronous task to compress and send the image to the peer.
-                       let sender_arc = self.sender.clone().unwrap();
-                       let image_clone = img.clone();
-                       self.runtime.spawn(async move {
+                            //set image as texture after conversion in the appropriate format(ColorImage)
+                            app.texture = Some(ctx.load_texture("image_texture", as_color_image(img), TextureOptions::LINEAR));
+                            //reset timer that control framerate
+                            app.timer = Instant::now();
+                        }
+                    }
 
-                           //image compression
-                           let mut compressed_image = compress_image(&image_clone, 25 /*quality*/);
-                           let mut compressed_size = compressed_image.len() as u64;
-
-                           //convert image in raw bytes and prepend size
-                           let mut packet_payload = compressed_size.to_be_bytes().to_vec();
-                           packet_payload.append(&mut compressed_image);
-
-                           //sending fun
-                           sender_arc.lock().await.send_all(&packet_payload).await;
-                       });
-
-                       //set image as texture after conversion in the appropriate format(ColorImage)
-                       app.texture = Some(ctx.load_texture("image_texture", as_color_image(img), TextureOptions::LINEAR));
-                       //reset timer that control framerate
-                       app.timer = Instant::now();
-                   }
-
-                   self.state = sender_ui(ctx, app);
+                    //ui update
+                    self.state = sender_ui(ctx, app);
                 }
 
                 ConnectReceiver => {
@@ -204,7 +244,7 @@ pub mod state{
 
                 Receiving => {
 
-                    let mut img = None;
+                    let mut  img : Option<RgbImage> = None;
                     //get image from remote server
                     //handle is none -> we start async fun to receive image
                     if self.get_image_handle.is_none() {
@@ -218,7 +258,26 @@ pub mod state{
                         //we first need to detach the handle from the StateHandler
                         let handle = self.get_image_handle.take().unwrap();
                         if handle.is_finished() {
-                            img = Some(self.runtime.block_on(async { handle.await.unwrap() }));
+                            if let Ok(result) = self.runtime.block_on(async move { handle.await }) {
+                                img =  match result {
+                                    Ok(img) => {Some(img)}
+                                    Err(e) => {
+                                        let mut img = None;
+                                        if e == CLOSE_CONNECTION_CODE {
+                                            //Show stream end message and a button to main menu
+                                            self.state = ConnectionClosed;
+                                            return;
+                                        }
+                                        else if e == HIDE_CODE {
+                                            //generate white image
+                                            img = Some(
+                                                RgbImage::from_pixel(
+                                                    self.previous_image_size.0, self.previous_image_size.1, *Pixel::from_slice(&[255, 255, 255])));
+                                        }
+                                        img
+                                    }
+                                }
+                            }
                         } else {
                             //image is not yet ready so we put the handle back in the data struct
                             self.get_image_handle = Some(handle);
@@ -228,12 +287,21 @@ pub mod state{
                     //display image one screen
                     if !app.keys.key_pressed("PAUSE") {
                         if let Some(img) = img {
+                            self.previous_image_size = (img.width(), img.height());
                             //set image as texture after conversion in the appropriate format(ColorImage)
                             app.texture = Some(ctx.load_texture("image_texture", as_color_image(img.clone()), TextureOptions::LINEAR));
                         }
                     }
 
-                    self.state = receiver_ui(ctx, app, &mut self.fullscreen, &mut Quality::HIGH);
+                    let mut current_quality = self.quality;
+                    self.state = receiver_ui(ctx, app, &mut self.fullscreen, &mut self.quality);
+                    if self.quality != current_quality {
+                        let recv = self.receiver.clone().unwrap();
+                        current_quality = self.quality;
+                        self.runtime.spawn(async move {
+                            recv.lock().await.send_quality_request(current_quality).await;
+                        });
+                    }
                 }
 
                 MonitorSelection => {
@@ -255,6 +323,10 @@ pub mod state{
                 KeysCustomization => {
                     self.state = key_customization_ui(ctx, app);
                 }
+
+                ConnectionClosed => {
+                    self.state = connection_closed_ui(ctx);
+                }
             }
 
             if app.keys.key_pressed("TERMINATE") && self.state != MainMenu {
@@ -269,35 +341,41 @@ pub mod state{
         }
 
         fn on_state_change(&mut self, app: &mut MyApp, ctx: &egui::Context) {
+            self.reset = false;
             self.monitor_count = 0;
             app.keys.key_reset_all();
-            self.pending_auto_advance = None;
             self.receiver_setup_finished = false;
             self.fullscreen = false;
             ctx.send_viewport_cmd(Fullscreen(self.fullscreen));
-        }
 
-        pub fn get_pending_auto_advance(&mut self) -> Option<egui::Id> {
-            self.pending_auto_advance
-        }
-        pub fn set_pending_auto_advance(&mut self, pending_auto_advance: Option<egui::Id>) {
-            self.pending_auto_advance = pending_auto_advance;
+            if self.state== MainMenu {
+                //to close thread that accept new listeners
+                self.cancel_accept_connection.swap(true, Ordering::Relaxed);
+                self.sender = None;
+                self.receiver = None;
+                //wait for the end of the thread (they sleep for max 1 sec)
+                thread::sleep(Duration::from_secs(1));
+            }
         }
     }
 
-/*
-//todo implement a messaging system between client and server
+
 
     impl Drop for StateHandler {
         fn drop(&mut self) {
-            //client signal to server its disconnection
-            if self.client.is_client() {
-                let socket = self.socket.clone().unwrap();
-                let server_addr = self.server_address.clone();
-                self.runtime.block_on(async { async_client_close_connection(socket, server_addr).await })
-            };
+            //to close thread that accept new listeners
+            self.cancel_accept_connection.swap(true, Ordering::Relaxed);
+
+            //notify receivers that stream was dropped
+            if self.sender.is_some() {
+                println!("SERVER: dropping sender");
+                let sender = self.sender.clone().unwrap();
+                self.runtime.block_on(async {
+                    sender.lock().await.send_code(CLOSE_CONNECTION_CODE).await;
+                })
+            }
         }
     }
-*/
+
 
 }
