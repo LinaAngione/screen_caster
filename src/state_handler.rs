@@ -50,13 +50,13 @@ pub mod state{
         accept_connection_handler: Option<JoinHandle<io::Result<((TcpStream, SocketAddr), TcpListener)>>>,
         cancel_accept_connection: Arc<AtomicBool>,
         sender_quality_handler: Option<JoinHandle<()>>,
+        quality: Quality,
 
         //receiver exclusive
         receiver: Option<Arc<Mutex<Receiver>>>,
         receiver_setup_finished: bool,
         receiver_setup_handle: Option<JoinHandle<Receiver>>,
         get_image_handle: Option<JoinHandle<Result<RgbImage, u64>>>,
-        quality: Quality,
 
         image_buffer: Arc<Mutex<ColorImage>>,
         img_id: u32,
@@ -179,19 +179,7 @@ pub mod state{
                             }
                         }
                     }
-/*
-                    //quality notification
-                    if self.sender_quality_handler.is_none() {
-                        let sender = self.sender.clone().unwrap();
-                        //thread that listen for image quality update from receivers
-                        self.sender_quality_handler = Some(self.runtime.spawn(Sender::get_quality_requests(sender)));
-                    }
-                    else {
-                        if self.sender_quality_handler.as_ref().unwrap().is_finished() {
-                            self.sender_setup_handle = None;
-                        }
-                    }
-*/
+
                     //image handling
                     if !app.keys.key_pressed("PAUSE") {
                         //capture, display and send screen image
@@ -205,12 +193,22 @@ pub mod state{
                             let sender_arc = self.sender.clone().unwrap();
                             let image_clone = img.clone();
                             let hide = app.keys.key_pressed("HIDE");
+                            let quality = self.quality.map_to_quality_level();
                             self.runtime.spawn(async move {
                                 if hide {
                                     sender_arc.lock().await.send_code(HIDE_CODE).await;
                                 }
                                 else {
-                                    sender_arc.lock().await.send_image(image_clone).await;
+                                    //image compression
+                                    let mut compressed_image = compress_image(&image_clone, quality);
+                                    let mut compressed_size = compressed_image.len() as u64;
+
+                                    //convert image in raw bytes and prepend size
+                                    let mut packet_payload = compressed_size.to_be_bytes().to_vec();
+                                    packet_payload.append(&mut compressed_image);
+
+                                    //send image
+                                    sender_arc.lock().await.send_image(&packet_payload).await;
                                 }
                             });
 
@@ -222,7 +220,7 @@ pub mod state{
                     }
 
                     //ui update
-                    self.state = sender_ui(ctx, app);
+                    self.state = sender_ui(ctx, app, &mut self.quality);
                 }
 
                 ConnectReceiver => {
@@ -294,7 +292,7 @@ pub mod state{
                     }
 
                     let mut current_quality = self.quality;
-                    self.state = receiver_ui(ctx, app, &mut self.fullscreen, &mut self.quality);
+                    self.state = receiver_ui(ctx, app, &mut self.fullscreen);
                     if self.quality != current_quality {
                         let recv = self.receiver.clone().unwrap();
                         current_quality = self.quality;

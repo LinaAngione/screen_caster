@@ -7,10 +7,12 @@ pub mod ui {
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
     use egui::ViewportCommand::Fullscreen;
-    use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
+    use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke, UiBuilder};
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
-    const SIDE_PANEL_WIDTH: f32 = 85.0;
+    const SIDE_PANEL_WIDTH: f32 = 115.0;
+    const BUTTON_WIDTH: f32 = 90.0;
+    const BUTTON_HEIGHT: f32 = 40.0;
 
     pub fn main_menu_ui(ctx: &Context) -> State {
         let mut next_state = MainMenu;
@@ -47,7 +49,7 @@ pub mod ui {
 
 
 
-    pub fn sender_ui(ctx: &Context, app: &mut MyApp) -> State {
+    pub fn sender_ui(ctx: &egui::Context, app: &mut MyApp, quality: &mut Quality) -> State {
         let mut next_state = Sending;
 
         //handle hotkeys
@@ -65,29 +67,43 @@ pub mod ui {
             .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
             .show(ctx, |ui| {
-
+                if app.crop.is_some() {
                     ui.add_space(8.0);
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
+                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), egui::Button::new("FULL SIZE")).clicked() {
+                        app.crop = None;
+                    }
+                }
+                else {
+                    ui.add_space(8.0);
+                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("RESIZE")).clicked() {
+                        app.drag = MouseDragHandler::default();
+                        next_state = PortionSelection;
+                    }
+                }
 
-                if ui.add(Button::new("RESIZE")).clicked() {
-                    app.drag = MouseDragHandler::default();
-                    next_state = PortionSelection;
-                }
                 ui.add_space(8.0);
-                if ui.add_enabled(app.crop.is_some(), Button::new("FULL SIZE")).clicked() {
-                    app.crop = None;
-                }
-                ui.add_space(8.0);
-                if ui.add(Button::new("MAIN MENU")).clicked() {
+                if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
                     next_state = MainMenu;
                 }
+
+                ui.add_space(8.0);
+                egui::ComboBox::new("quality_combo", "")
+                    .selected_text("\n  QUALITY\n")
+                    .width(BUTTON_WIDTH)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(quality, Quality::Low, "Low");
+                        ui.selectable_value(quality, Quality::Normal, "Base");
+                        ui.selectable_value(quality, Quality::High, "High");
+                        ui.selectable_value(quality, Quality::Max, "Best");
+                    })
             });
 
         video_ui(ctx, app);
         next_state
     }
 
-    pub fn receiver_ui(ctx: &Context, app: &mut MyApp, fullscreen: &mut bool, quality: &mut Quality) -> State {
+
+    pub fn receiver_ui(ctx: &Context, app: &mut MyApp, fullscreen: &mut bool) -> State {
         let mut next_state = Receiving;
 
         //handle hotkeys
@@ -119,16 +135,6 @@ pub mod ui {
                         next_state = MainMenu;
                     }
 
-
-                    ui.add_space(8.0);
-                    egui::ComboBox::from_label("QUALITY")
-                        .width(2.0)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(quality, Quality::Low, "Low");
-                            ui.selectable_value(quality, Quality::Normal, "Base");
-                            ui.selectable_value(quality, Quality::High, "High");
-                            ui.selectable_value(quality, Quality::Max, "Best");
-                        });
                 });
         }
 

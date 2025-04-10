@@ -8,20 +8,19 @@ pub mod network {
     use image::RgbImage;
     use local_ip_address::local_ip;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::{TcpListener, TcpSocket, TcpStream};
-    use tokio::runtime::Runtime;
+    use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::Mutex;
     use tokio::time::timeout;
     use crate::capture::capture::{compress_image, decompress_image};
 
-    pub(crate) const MAX_CLIENTS: usize = 6;
+    pub(crate) const MAX_CLIENTS: usize = 4;
     pub const CLOSE_CONNECTION_CODE:u64 = 0xFFFF_FFFF_FFFF_FFFF;
     pub const HIDE_CODE:u64 = 0xFFFF_FFFF_FFFF_FFFE;
 
 
-    #[derive(Debug, PartialEq, PartialOrd, Ord, Clone, Copy, Eq)]
+    #[derive(Debug, PartialEq, PartialOrd, Ord, Clone, Copy, Eq, Hash)]
     pub enum Quality {
-        Low,
+        Low = 0,
         Normal,
         High,
         Max,
@@ -29,7 +28,7 @@ pub mod network {
 
 
     impl Quality {
-        pub fn map(&self) -> u8 {
+        pub fn map_to_quality_level(&self) -> u8 {
             match self {
                 Quality::Low => {25}
                 Quality::Normal => {50}
@@ -37,8 +36,10 @@ pub mod network {
                 Quality::Max => {100}
             }
         }
+    }
 
-        pub fn map_reverse(quality_u8: u8) -> Quality {
+    impl From<u8> for Quality {
+        fn from(quality_u8: u8) -> Quality {
             match quality_u8 {
                 25 => Quality::Low,
                 50 => Quality::Normal,
@@ -49,15 +50,12 @@ pub mod network {
         }
     }
 
-    struct Client {
-        stream: TcpStream,
-        quality: Quality,
-    }
+
     /// data struct to handle the sender, which is the only one streaming its screen
     ///  used to accept new connections
     /// <b>sockets</b> store active sockets that are used to send and receive images
     pub struct Sender {
-        sockets: Vec<Client>,
+        receivers_list: Vec<TcpStream>,
     }
 
     impl Sender {
@@ -68,43 +66,25 @@ pub mod network {
             println!("SERVER: listening on {}", local_ip);
             let listener = TcpListener::bind(local_ip+":8080").await.unwrap();
             (
-                Sender { sockets: Vec::new() },
+                Sender { receivers_list: Vec::new() },
                 listener
             )
         }
 
         /// send the image to every receiver connected
-        pub async fn send_image(&mut self, image: RgbImage) {
+        pub async fn send_image(&mut self, payloads: &[u8]) {
+            //keep track of the clients disconnected which will be removed
+            let mut indices_to_remove = Vec::new();
 
-            let mut indices_to_remove = Vec::new();/*
-            let mut compressed_images:BTreeMap<Quality, Vec<u8>> = BTreeMap::new();
-
-*/
-            let image = compress_image(&image, 50);
-            for (i, client) in self.sockets.iter_mut().enumerate() {
-/*
-                let quality = client.quality;
-                if !compressed_images.contains_key(&quality) {
-                    compressed_images.insert(
-                        quality,
-                        compress_image(&image, quality.map()),
-                    );
-                }
-
-                let image = compressed_images.get_mut(&quality).unwrap();
-                let mut payload = (image.len() as u64).to_be_bytes().to_vec();
-                payload.append(compressed_images.get_mut(&quality).unwrap());
-                */
-                let mut payload = (image.len() as u64).to_be_bytes().to_vec();
-                payload.append(&mut image.clone());
-
-                match client.stream.write_all(&payload).await {
+            for (i, receiver) in self.receivers_list.iter_mut().enumerate() {
+                match receiver.write_all(&payloads).await {
                     Ok(_) => {},
+                    //we assume that these kinds of errors mean that client disconnected
                     Err(e) => {
                         if e.kind() == ErrorKind::ConnectionReset
-                        || e.kind() == ErrorKind::ConnectionAborted
-                        || e.kind() == ErrorKind::NotConnected
-                        || e.kind() == ErrorKind::ConnectionRefused {
+                            || e.kind() == ErrorKind::ConnectionAborted
+                            || e.kind() == ErrorKind::NotConnected
+                            || e.kind() == ErrorKind::ConnectionRefused {
                             // Record the index to remove later.
                             indices_to_remove.push(i);
                         } else {
@@ -114,9 +94,9 @@ pub mod network {
                 }
             }
 
-            // Remove the sockets in reverse order so the indices remain valid.
+            // Remove the clients disconnected
             for i in indices_to_remove.into_iter().rev() {
-                self.sockets.remove(i);
+                self.receivers_list.remove(i);
             }
         }
 
@@ -126,8 +106,8 @@ pub mod network {
             let mut indices_to_remove = Vec::new();
             let payload = code.to_be_bytes().to_vec();
 
-            for (i, socket) in self.sockets.iter_mut().enumerate() {
-                match socket.stream.write_all(&payload).await {
+            for (i, receiver) in self.receivers_list.iter_mut().enumerate() {
+                match receiver.write_all(&payload).await {
                     Ok(_) => {},
                     Err(e) => {
                         if e.kind() == ErrorKind::ConnectionReset
@@ -145,16 +125,13 @@ pub mod network {
 
             // Remove the sockets in reverse order so the indices remain valid.
             for i in indices_to_remove.into_iter().rev() {
-                self.sockets.remove(i);
+                self.receivers_list.remove(i);
             }
         }
 
         pub fn add_receiver(&mut self, receiver: TcpStream) {
-            if self.sockets.len() < MAX_CLIENTS {
-                self.sockets.push(Client{
-                    stream: receiver,
-                    quality: Quality::Normal,
-                });
+            if self.receivers_list.len() < MAX_CLIENTS {
+                self.receivers_list.push(receiver);
             }
             else {
                 println!("max number of receivers reached");
@@ -163,25 +140,7 @@ pub mod network {
 
 
         pub fn number_of_receivers(&self) -> usize {
-            self.sockets.len()
-        }
-
-
-        pub async fn get_quality_requests(sender_lock: Arc<Mutex<Sender>>) {
-            let mut sender = sender_lock.lock().await;
-            let mut buf = 255u8.to_be_bytes().to_vec();
-            for client in sender.sockets.iter_mut() {
-                match client.stream.try_read(&mut buf) {
-                    Ok(n) if n == 1 => {
-                        let new_quality = Quality::map_reverse(buf[0]);
-                        println!("Quality update for {} to level {:?}", client.stream.peer_addr().unwrap(), new_quality);
-                        client.quality = new_quality;
-                    }
-                    _ => {}
-                }
-            }
-            drop(sender);
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            self.receivers_list.len()
         }
 
         pub async fn wait_for_client(listener: TcpListener, stop: Arc<AtomicBool>) -> Result<((TcpStream, SocketAddr), TcpListener), std::io::Error> {
@@ -193,7 +152,6 @@ pub mod network {
             }
             Ok((stream??, listener))
         }
-
     }
 
     // receiver
@@ -230,7 +188,7 @@ pub mod network {
                 return Err(HIDE_CODE)
             }
 
-            let size = u64::from_be_bytes(image_dim_buffer[0..8].try_into().unwrap()) as usize;
+            let size = code as usize;
 
             //preparing buffer to read image
             let mut image_vec = Vec::new();
@@ -251,7 +209,7 @@ pub mod network {
 
         pub async fn send_quality_request(&mut self, quality: Quality) {
             if quality != self.quality {
-                if self.socket.write_all(quality.map().to_be_bytes().as_ref()).await.is_ok() {
+                if self.socket.write_all(quality.map_to_quality_level().to_be_bytes().as_ref()).await.is_ok() {
                     self.quality = quality;
                 }
             }

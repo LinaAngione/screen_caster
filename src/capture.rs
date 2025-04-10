@@ -1,7 +1,7 @@
 pub mod capture {
-    use std::io::{Cursor, Error};
+    use std::io::{Cursor};
     use egui::{pos2, ColorImage};
-    use image::{DynamicImage, ExtendedColorType, GenericImageView, ImageError, ImageFormat, RgbImage, Rgba};
+    use image::{ExtendedColorType, GenericImageView, ImageError, RgbImage, Rgba};
     use image::codecs::jpeg::JpegEncoder;
     use image::ImageFormat::Jpeg;
     use xcap::image::{RgbaImage};
