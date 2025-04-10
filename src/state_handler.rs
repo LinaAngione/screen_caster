@@ -10,10 +10,10 @@ pub mod state{
     use image::{Pixel, RgbImage};
     use std::net::SocketAddr;
     use std::str::FromStr;
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
     use std::thread;
-    use std::time::{Duration, Instant, SystemTime};
+    use std::time::{Duration, Instant};
     use tokio::io;
     use tokio::net::{TcpListener, TcpStream};
     use tokio::runtime::Runtime;
@@ -55,8 +55,9 @@ pub mod state{
         //receiver exclusive
         receiver: Option<Arc<Mutex<Receiver>>>,
         receiver_setup_finished: bool,
-        receiver_setup_handle: Option<JoinHandle<Receiver>>,
+        receiver_setup_handle: Option<JoinHandle<Option<Receiver>>>,
         get_image_handle: Option<JoinHandle<Result<RgbImage, u64>>>,
+        error_wrong_ip: bool,
 
         image_buffer: Arc<Mutex<ColorImage>>,
         img_id: u32,
@@ -99,6 +100,7 @@ pub mod state{
                 previous_image_size: (0,0),
                 quality: Quality::Normal,
                 reset: true,
+                error_wrong_ip: false,
             }
         }
 
@@ -125,6 +127,7 @@ pub mod state{
             self.previous_image_size = (0, 0);
             self.quality = Quality::Normal;
             self.reset = true;
+            self.error_wrong_ip = false;
         }
 
         pub fn run(&mut self, ctx:  &egui::Context, app: &mut MyApp) {
@@ -201,7 +204,7 @@ pub mod state{
                                 else {
                                     //image compression
                                     let mut compressed_image = compress_image(&image_clone, quality);
-                                    let mut compressed_size = compressed_image.len() as u64;
+                                    let compressed_size = compressed_image.len() as u64;
 
                                     //convert image in raw bytes and prepend size
                                     let mut packet_payload = compressed_size.to_be_bytes().to_vec();
@@ -224,19 +227,44 @@ pub mod state{
                 }
 
                 ConnectReceiver => {
-                    //todo choose to remove or keep _abort_to_main_menu
-                    let (ip_ready, server_address, _abort_to_main_menu) = write_ip_ui(ctx, app, &mut self.tmp_addr);
+                    let (ip_ready, server_address, abort_to_main_menu) =
+                        write_ip_ui(ctx, app, &mut self.tmp_addr, self.error_wrong_ip, self.receiver_setup_handle.is_some());
                     if ip_ready && self.receiver_setup_handle.is_none() {
                         if server_address.is_some() {
-                            self.receiver_setup_handle = Some(self.runtime.spawn(Receiver::new(SocketAddr::from_str(server_address.unwrap().as_str()).unwrap())));
+                            //async thread that handle receiver connection to sender
+                            self.receiver_setup_handle = Some(self.runtime.spawn( async move {
+                                match SocketAddr::from_str(server_address.unwrap().as_str()) {
+                                    Ok(socket) => {
+                                        match Receiver::new(socket).await {
+                                            Ok(recv) => { Some(recv) },
+                                            Err(_) => { None }
+                                        }
+                                    }
+                                    Err(_) => {
+                                        None
+                                    }
+                                }
+                            }));
                         }
                     }
                     if self.receiver_setup_handle.is_some() && self.receiver_setup_handle.as_ref().unwrap().is_finished() {
                         let handle = self.receiver_setup_handle.take().unwrap();
-                        let receiver = self.runtime.block_on(async { handle.await.expect("Error establishing connection") });
-                        self.receiver = Some(Arc::new(Mutex::new(receiver)));
-                        self.state = Receiving;
-                        println!("receiver setup finished");
+                        let result = self.runtime.block_on(async { handle.await.expect("Error establishing connection") });
+                        match result {
+                            Some(receiver) => {
+                                self.receiver = Some(Arc::new(Mutex::new(receiver)));
+                                self.state = Receiving;
+                                println!("receiver setup finished")
+                            }
+                            None => {
+                                self.error_wrong_ip = true;
+                                self.receiver_setup_handle = None;
+                            }
+                        }
+                    }
+
+                    if abort_to_main_menu {
+                        self.state = MainMenu;
                     }
                 }
 
@@ -291,15 +319,7 @@ pub mod state{
                         }
                     }
 
-                    let mut current_quality = self.quality;
                     self.state = receiver_ui(ctx, app, &mut self.fullscreen);
-                    if self.quality != current_quality {
-                        let recv = self.receiver.clone().unwrap();
-                        current_quality = self.quality;
-                        self.runtime.spawn(async move {
-                            recv.lock().await.send_quality_request(current_quality).await;
-                        });
-                    }
                 }
 
                 MonitorSelection => {
@@ -330,8 +350,6 @@ pub mod state{
             if app.keys.key_pressed("TERMINATE") && self.state != MainMenu {
                 self.state = MainMenu;
             }
-
-            //todo maybe add on state end function
 
             if self.state != self.previous_state {
                 self.on_state_change(app, ctx);

@@ -1,12 +1,12 @@
 pub mod capture {
-    use std::io::{Cursor};
-    use egui::{pos2, ColorImage};
-    use image::{ExtendedColorType, GenericImageView, ImageError, RgbImage, Rgba};
+    use egui::ColorImage;
     use image::codecs::jpeg::JpegEncoder;
     use image::ImageFormat::Jpeg;
-    use xcap::image::{RgbaImage};
-    use xcap::{Window, XCapError};
+    use image::{ExtendedColorType, ImageError, RgbImage, Rgba};
+    use std::io::Cursor;
+    use xcap::image::RgbaImage;
     use xcap::Monitor;
+    use xcap::XCapError;
 
     pub fn primary_monitor() -> Result<Monitor, XCapError> {
         match Monitor::all() {
@@ -60,54 +60,6 @@ pub mod capture {
         }
     }
 
-    pub fn capture_window(window: &Window) -> Result<RgbaImage, XCapError> {
-        match window.capture_image() {
-            Ok(img) => {
-                Ok(img)
-            }
-            Err(e) => {
-                println!("Failed to capture screenshot of window {:?}: {}", window.title(), e);
-                Err(e)
-            }
-        }
-    }
-
-    pub fn windows_list() -> Vec<String> {
-        let windows = Window::all().unwrap().into_iter();
-        let mut v = Vec::new();
-        for w in windows {
-            v.push(w.title().unwrap());
-        }
-        v
-    }
-
-    pub fn get_window(name: &str) -> Option<Window> {
-        let list = Window::all();
-        match list {
-            Ok(list) => {
-                list.into_iter().find(|w| { w.title().unwrap() == name})
-            }
-            Err(e) => {
-                eprintln!("{}", e);
-                None
-            }
-        }
-    }
-
-    pub fn windows_pos() -> Option<egui::Pos2> {
-        let windows = Window::all().unwrap().into_iter().nth(1);
-        match windows {
-            None => {
-                None
-            }
-            Some(w) => {
-                Some(pos2(w.x().unwrap() as f32, w.y().unwrap() as f32))
-            }
-        }
-
-
-    }
-
     pub fn crop_image(img: &RgbImage, x: u32, y: u32, width: u32, height: u32) -> RgbImage {
 
         let mut cropped_pixels = Vec::with_capacity((width * height) as usize);
@@ -118,7 +70,7 @@ pub mod capture {
                 let orig_y = y + j;
 
                 let pixel_index = (orig_y * img.width() + orig_x) as usize;
-                let pixel_slice = img.pixels().nth(pixel_index).unwrap().0.as_slice();   //todo check if work correctly
+                let pixel_slice = img.pixels().nth(pixel_index).unwrap().0.as_slice();
                 for p in pixel_slice {
                     cropped_pixels.push(*p);
                 }
@@ -126,17 +78,6 @@ pub mod capture {
         }
 
         RgbImage::from_raw(width, height, cropped_pixels).expect("Failed to crop image")
-    }
-
-
-    pub fn image_from_path(path: &str) -> Option<ColorImage>{
-        if let Ok(image) = image::open(path) {
-            let size = [image.width() as usize, image.height() as usize];
-            let image_buffer = image.to_rgba8(); // Convert to RGBA8 format
-            let pixels = image_buffer.as_flat_samples(); // Flatten the pixel data
-            return Some(ColorImage::from_rgba_unmultiplied(size, pixels.as_slice()))
-        }
-        None
     }
 
     pub fn screenshot_monitors() -> Vec<ColorImage> {
@@ -150,25 +91,26 @@ pub mod capture {
         screenshots
     }
 
-     pub fn resize_rgba_image(image: &ColorImage, quality: f32) -> RgbaImage {
-         let old_w = image.size[0];
-         let old_h = image.size[1];
-         let new_w = ((old_w as f32) * quality).round() as u32;
-         let new_h = ((old_h as f32) * quality).round() as u32;
-         let mut new_image = RgbaImage::new(new_w, new_h);
-         for y in 0..new_h {
-             for x in 0..new_w {
-                 // Map the coordinate in the new image back to the original image using nearest neighbor.
-                 let orig_x = (((x as f32) / quality).floor() as usize).min(old_w - 1);
-                 let orig_y = (((y as f32) / quality).floor() as usize).min(old_h - 1);
-                 let index = orig_y * old_w + orig_x;
-                 let color32 = image.pixels[index];
-                 let pixel = Rgba(color32.to_array());
-                 new_image.put_pixel(x, y, pixel);
-             }
-         }
-         new_image
-     }
+    #[allow(dead_code)] //todo do we need this?
+    pub fn resize_rgba_image(image: &ColorImage, quality: f32) -> RgbaImage {
+        let old_w = image.size[0];
+        let old_h = image.size[1];
+        let new_w = ((old_w as f32) * quality).round() as u32;
+        let new_h = ((old_h as f32) * quality).round() as u32;
+        let mut new_image = RgbaImage::new(new_w, new_h);
+        for y in 0..new_h {
+            for x in 0..new_w {
+                // Map the coordinate in the new image back to the original image using nearest neighbor.
+                let orig_x = (((x as f32) / quality).floor() as usize).min(old_w - 1);
+                let orig_y = (((y as f32) / quality).floor() as usize).min(old_h - 1);
+                let index = orig_y * old_w + orig_x;
+                let color32 = image.pixels[index];
+                let pixel = Rgba(color32.to_array());
+                new_image.put_pixel(x, y, pixel);
+            }
+        }
+        new_image
+    }
 
     pub fn as_color_image(img: RgbImage) -> ColorImage {
         let size = [img.width() as usize, img.height() as usize];

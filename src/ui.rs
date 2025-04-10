@@ -1,13 +1,13 @@
 pub mod ui {
     use crate::capture::capture::get_monitors;
-    use crate::network::network::{Quality, Receiver, MAX_CLIENTS};
+    use crate::network::network::Quality;
+    use crate::state_handler::state::State;
     use crate::state_handler::state::State::*;
-    use crate::state_handler::state::{State};
     use crate::{MouseDragHandler, MyApp};
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
     use egui::ViewportCommand::Fullscreen;
-    use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke, UiBuilder};
+    use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 115.0;
@@ -16,7 +16,6 @@ pub mod ui {
 
     pub fn main_menu_ui(ctx: &Context) -> State {
         let mut next_state = MainMenu;
-
         egui::SidePanel::left("buttons")
             .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
@@ -24,37 +23,29 @@ pub mod ui {
                 ui.add_space(8.0);
                 let visual = ui.visuals_mut();
                 visual.widgets.active.weak_bg_fill = Color32::LIGHT_GREEN;
-                if ui.add(Button::new("STREAM")).clicked() {
+                if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("STREAM")).clicked() {
                     next_state = MonitorSelection
                 }
                 ui.add_space(8.0);
-                if ui.add(Button::new("VIEW")).clicked() {
+                if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("VIEW")).clicked() {
                     next_state = ConnectReceiver
                 }
                 ui.add_space(8.0);
-                if ui.add(Button::new("CHANGE\nHOTKEYS")).clicked() {
+                if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("CHANGE\nHOTKEYS")).clicked() {
                     next_state = KeysCustomization
                 }
             });
-
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.heading(RichText::new(" EZ STREAM").size(ui.available_width() * 0.13))
-
             })
         });
-
         next_state
     }
 
-
-
-    pub fn sender_ui(ctx: &egui::Context, app: &mut MyApp, quality: &mut Quality) -> State {
+    pub fn sender_ui(ctx: &Context, app: &mut MyApp, quality: &mut Quality) -> State {
         let mut next_state = Sending;
-
-        //handle hotkeys
         app.keys.update_keys_on_press(ctx);
-
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT)
             .resizable(false)
@@ -62,31 +53,26 @@ pub mod ui {
                 ui.add_space(8.0);
                 ui.heading("STREAMING");
             });
-
         egui::SidePanel::left("buttons")
             .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
             .show(ctx, |ui| {
                 if app.crop.is_some() {
                     ui.add_space(8.0);
-                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), egui::Button::new("FULL SIZE")).clicked() {
+                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
+                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("FULL SIZE")).clicked() {
                         app.crop = None;
                     }
-                }
-                else {
+                } else {
                     ui.add_space(8.0);
+                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
                     if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("RESIZE")).clicked() {
                         app.drag = MouseDragHandler::default();
                         next_state = PortionSelection;
                     }
                 }
-
                 ui.add_space(8.0);
-                if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
-                    next_state = MainMenu;
-                }
-
-                ui.add_space(8.0);
+                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
                 egui::ComboBox::new("quality_combo", "")
                     .selected_text("\n  QUALITY\n")
                     .width(BUTTON_WIDTH)
@@ -95,26 +81,24 @@ pub mod ui {
                         ui.selectable_value(quality, Quality::Normal, "Base");
                         ui.selectable_value(quality, Quality::High, "High");
                         ui.selectable_value(quality, Quality::Max, "Best");
-                    })
+                    });
+                ui.add_space(8.0);
+                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
+                if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
+                    next_state = MainMenu;
+                }
             });
-
         video_ui(ctx, app);
         next_state
     }
 
-
     pub fn receiver_ui(ctx: &Context, app: &mut MyApp, fullscreen: &mut bool) -> State {
         let mut next_state = Receiving;
-
-        //handle hotkeys
-         app.keys.update_keys_on_press(ctx);
-
-        //toggle fullscreen
+        app.keys.update_keys_on_press(ctx);
         if app.keys.key_pressed("FULLSCREEN") {
             *fullscreen = !fullscreen.clone();
             ctx.send_viewport_cmd(Fullscreen(*fullscreen));
         }
-
         if !*fullscreen {
             egui::TopBottomPanel::top("title")
                 .exact_height(TOP_PANEL_HEIGHT)
@@ -123,28 +107,23 @@ pub mod ui {
                     ui.add_space(8.0);
                     ui.heading("VIEW");
                 });
-
             egui::SidePanel::left("buttons")
-                .exact_width(SIDE_PANEL_WIDTH * 1.3)
+                .exact_width(SIDE_PANEL_WIDTH)
                 .resizable(false)
                 .show(ctx, |ui| {
-                    
                     ui.add_space(8.0);
                     ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
-                    if ui.add(Button::new("MAIN MENU")).clicked() {
+                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
                         next_state = MainMenu;
                     }
-
                 });
         }
-
         video_ui(ctx, app);
         next_state
     }
 
     pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>) -> State {
         let mut next_state = MonitorSelection;
-
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT * 2.0)
             .resizable(false)
@@ -154,24 +133,21 @@ pub mod ui {
                 ui.add_space(4.0);
                 ui.heading("click the monitor you want to show")
             });
-
         egui::SidePanel::left("buttons")
-            .exact_width(SIDE_PANEL_WIDTH * 0.8)
+            .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
             .show(ctx, |ui| {
                 ui.add_space(8.0);
                 let visual = ui.visuals_mut();
                 visual.widgets.active.weak_bg_fill = Color32::RED;
-                if ui.add(Button::new("MAIN MENU")).clicked() {
+                if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
                     next_state = MainMenu;
                 }
             });
-
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 let n: f32 = get_monitors().len() as f32;
                 let available = ui.available_size();
-
                 let mut cnt = 0;
                 for s in screenshots {
                     let texture = ctx.load_texture(format!("{}", cnt), s, TextureOptions::LINEAR);
@@ -194,7 +170,6 @@ pub mod ui {
 
     pub fn portion_selection_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = PortionSelection;
-
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT * 1.8)
             .resizable(false)
@@ -202,7 +177,7 @@ pub mod ui {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.add_space(1.0);
-                    if ui.add(Button::new("BACK")).clicked(){
+                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("BACK")).clicked(){
                         next_state = Sending;
                     };
                     ui.add_space(2.0);
@@ -211,20 +186,16 @@ pub mod ui {
                 ui.add_space(4.0);
                 ui.heading("drag with your mouse to select the area")
             });
-
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.centered_and_justified(|ui| {
                 if let Some(ref mut texture) = &mut app.texture {
                     let tex_size = texture.size();
                     let tex_size_f32 = (tex_size[0] as f32, tex_size[1] as f32);
                     let available = ui.available_size();
-
                     let scale_x = available[0] / tex_size_f32.0;
                     let scale_y = available[1] / tex_size_f32.1;
-
                     let scale = scale_x.min(scale_y);
                     let scaled_size = (tex_size_f32.0 * scale, tex_size_f32.1 * scale);
-
                     let mut sx1 = 0.0;
                     let mut sx2 = 0.0;
                     let mut sy1 = 0.0;
@@ -236,8 +207,6 @@ pub mod ui {
                             app.drag.start_pos = i.pointer.press_origin().unwrap();
                         }
                         if app.drag.pressed == true {
-
-                            //square highlighter of crop area handling
                             if let Some(s) = i.pointer.press_origin() {
                                 if let Some(f) = i.pointer.latest_pos() {
                                     square_renderable = true;
@@ -247,52 +216,34 @@ pub mod ui {
                                     sy2 = f.y;
                                 }
                             }
-
                             if i.pointer.button_released(egui::PointerButton::Primary) {
-                                println!("Rilevato rilascio del mouse!");
                                 app.drag.end_pos = i.pointer.latest_pos().unwrap_or(app.drag.end_pos);
-
-                                //map x,y from mouse coord. system to image c.s.
                                 let x_margin = ui.style().spacing.item_spacing.x * 1.0;
                                 let y_margin = ui.style().spacing.item_spacing.y * 3.0;
-
                                 let scale_correction = ((available[0] - scaled_size.0) / 2.0, (available[1] - scaled_size.1) / 2.0);
-
                                 let mut x1 = (app.drag.start_pos.x - x_margin - scale_correction.0) / scale;
                                 let mut y1 = (app.drag.start_pos.y - y_margin - scale_correction.1 - TOP_PANEL_HEIGHT * 1.8) / scale;
                                 let mut x2 = (app.drag.end_pos.x - x_margin - scale_correction.0) / scale;
                                 let mut y2 = (app.drag.end_pos.y - y_margin - scale_correction.1 - TOP_PANEL_HEIGHT * 1.8) / scale;
-
-
-                                // Ensure (x1, y1) is the top-left and (x2, y2) is the bottom-right
                                 if x1 > x2 {
                                     std::mem::swap(&mut x1, &mut x2);
                                 }
-
                                 if y1 > y2 {
                                     std::mem::swap(&mut y1, &mut y2);
                                 }
-
-                                //over/under size crop correction
                                 if x1 < 0.0 { x1 = 0.0 };
                                 if y1 < 0.0 { y1 = 0.0 };
                                 if x2 > tex_size_f32.0 { x2 = tex_size_f32.0 };
                                 if y2 > tex_size_f32.1 { y2 = tex_size_f32.1 };
-
-                                //to handle crop too small
                                 if x2 - x1 > 5.0 && y2 - y1 > 5.0 {
                                     app.crop = Some(Rect::from_min_max(Pos2::new(x1, y1), Pos2::new(x2, y2)));
                                 }
                                 next_state = Sending;
-
                             }
                         }
                     });
-
                     ui.add_sized(scaled_size, Image::from_texture(
                         SizedTexture::new(texture.id(), scaled_size)));
-
-                    //square highlighter of crop area handling
                     if app.drag.pressed {
                         if sx1 > sx2 {
                             std::mem::swap(&mut sx1, &mut sx2);
@@ -314,9 +265,8 @@ pub mod ui {
         next_state
     }
 
-    pub fn key_customization_ui(ctx: &Context, app: &mut MyApp) -> State{
+    pub fn key_customization_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = KeysCustomization;
-
         egui::TopBottomPanel::top("top_panel")
             .exact_height(TOP_PANEL_HEIGHT)
             .resizable(false)
@@ -324,44 +274,35 @@ pub mod ui {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.add_space(1.0);
-                    if ui.add(Button::new("MAIN MENU")).clicked() {
+                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
                         next_state = MainMenu;
                     };
                     ui.add_space(2.0);
                     ui.heading("CUSTOMIZE YOUR HOTKEYS");
                 });
-
-        });
-
+            });
         egui::CentralPanel::default().show(ctx, |ui| {
             match app.changing_keys.clone() {
                 None => {
-
-                    //app.keys.iter().sort_by(|(k1, _, _), (k2, _, _)| {k1.len().cmp(&k2.len())});
                     let mut max_width = None;
                     for k in app.keys.iter() {
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
-                            //let kc = k.clone();
-                            //let vc = v.clone();
-                            if ui.add(Button::new("Change")).clicked() {
+                            if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("Change")).clicked() {
                                 app.changing_keys = Some((k.name().clone(), k.key().clone()));
                             }
                             ui.add_space(2.0);
-                            let w =
-                                if max_width.is_none() {
-                                    max_width = Some(ui.heading(k.name().clone()).rect.width());
-                                    max_width.unwrap()
-                                }
-                                else {
-                                    ui.heading(k.name().clone()).rect.width()
-                                };
+                            let w = if max_width.is_none() {
+                                max_width = Some(ui.heading(k.name().clone()).rect.width());
+                                max_width.unwrap()
+                            } else {
+                                ui.heading(k.name().clone()).rect.width()
+                            };
                             ui.add_space(max_width.unwrap() * 3.0 - w);
                             ui.heading(format!("{:?}", k.key()).to_uppercase());
                         });
                     }
                 }
-
                 Some((name, _)) => {
                     ui.centered_and_justified(|ui| {
                         ui.heading("Press any key...");
@@ -372,10 +313,8 @@ pub mod ui {
                 }
             }
         });
-
         next_state
     }
-
 
     fn video_ui(ctx: &Context, app: &mut MyApp) {
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -387,14 +326,10 @@ pub mod ui {
                     let tex_size = texture.size();
                     let tex_size_f32 = (tex_size[0] as f32, tex_size[1] as f32);
                     let available = ui.available_size();
-
                     let scale_x = available[0] / tex_size_f32.0;
                     let scale_y = available[1] / tex_size_f32.1;
-
                     let scale = scale_x.min(scale_y);
                     let scaled_size = (tex_size_f32.0 * scale, tex_size_f32.1 * scale);
-
-
                     ui.add_sized(scaled_size, Image::from_texture(
                         SizedTexture::new(texture.id(), scaled_size)));
                 }
@@ -402,8 +337,6 @@ pub mod ui {
         });
     }
 
-    /// Remove leading zeros from the given IP segment.
-    /// If the segment becomes empty after trimming, return "0".
     fn remove_leading_zeros(segment: &str) -> String {
         let trimmed = segment.trim_start_matches('0');
         if trimmed.is_empty() {
@@ -413,9 +346,6 @@ pub mod ui {
         }
     }
 
-    /// Sanitize the IP segment:
-    /// - Remove non-digit characters.
-    /// - Limit the segment to at most 3 characters.
     fn sanitize_ip_segment(segment: &mut String) {
         segment.retain(|c| c.is_ascii_digit());
         if segment.len() > 3 {
@@ -423,26 +353,13 @@ pub mod ui {
         }
     }
 
-    /// Sanitize the port:
-    /// - Remove non-digit characters.
-    fn sanitize_port_segment(segment: &mut String) {
-        segment.retain(|c| c.is_ascii_digit());
-    }
-
-    /// Displays the UI for entering an IP address.
-    /// - Each IP segment accepts up to 3 digits.
-    /// - Non-digit characters are filtered out.
-    /// - When a segment reaches 3 digits, auto-advance is scheduled for the next frame.
-    /// - When "ENTER" is clicked, leading zeros are removed from each segment.
-    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String)) -> (bool, Option<String>, bool) {
+    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String), err: bool, thread_launched: bool) -> (bool, Option<String>, bool) {
         let mut inserted_addr = None;
         app.keys.update_keys_on_press(ctx);
         let mut abort = false;
         let mut enter_pressed = false;
-
-        // Top panel with title and subtitle.
         egui::TopBottomPanel::top("title")
-            .exact_height(TOP_PANEL_HEIGHT + 30.0) // Increased height for two lines.
+            .exact_height(TOP_PANEL_HEIGHT + 30.0)
             .resizable(false)
             .show(ctx, |ui| {
                 ui.add_space(8.0);
@@ -450,187 +367,75 @@ pub mod ui {
                 ui.add_space(4.0);
                 ui.label("Write the IP address of the computer you want to stream");
             });
-
         egui::SidePanel::left("buttons")
             .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
                 ui.add_space(8.0);
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
-                ui.add_space(8.0);
-                if ui.add(Button::new("MAIN MENU")).clicked() {
-                    abort = true;
-                }
-            });
-
-        // Central panel with IP input fields and the ENTER button.
-        egui::CentralPanel::default().show(ctx, |ui| {
-            // Use a vertical layout to place the label above the text boxes and the ENTER button below.
-            ui.vertical_centered(|ui| {
-                ui.add_space(50.0);
-
-                // Label "IP address:" above the text boxes (aligned left).
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
-                        ui.label("IP ADDRESS:");
-                    });
-                });
-
-                ui.add_space(8.0);
-
-                // Horizontal layout for IP segments.
-                ui.horizontal(|ui| {
-                    let field_width = ui.available_width() / 10.0; // Adjust as needed.
-
-                    // Create persistent IDs for each IP segment.
-                    let ip0_id = ui.make_persistent_id("ip0");
-                    let ip1_id = ui.make_persistent_id("ip1");
-                    let ip2_id = ui.make_persistent_id("ip2");
-                    let ip3_id = ui.make_persistent_id("ip3");
-
-                    // Process first IP segment.
-                    ui.add(
-                        egui::TextEdit::singleline(&mut addr.0)
-                            .desired_width(field_width)
-                            .id(ip0_id),
-                    );
-                    sanitize_ip_segment(&mut addr.0);
-
-                    ui.label(".");
-
-                    // Process second IP segment.
-                    ui.add(
-                        egui::TextEdit::singleline(&mut addr.1)
-                            .desired_width(field_width)
-                            .id(ip1_id),
-                    );
-                    sanitize_ip_segment(&mut addr.1);
-
-                    ui.label(".");
-
-                    // Process third IP segment.
-                    ui.add(
-                        egui::TextEdit::singleline(&mut addr.2)
-                            .desired_width(field_width)
-                            .id(ip2_id),
-                    );
-                    sanitize_ip_segment(&mut addr.2);
-
-                    ui.label(".");
-
-                    // Process fourth IP segment.
-                    ui.add(
-                        egui::TextEdit::singleline(&mut addr.3)
-                            .desired_width(field_width)
-                            .id(ip3_id),
-                    );
-                    sanitize_ip_segment(&mut addr.3);
-                });
-
-                ui.add_space(8.0);
-
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
-                        ui.label("PORT:");
-                    });
-                });
-
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    let field_width = ui.available_width() / 10.0; // Adjust as needed.
-                    let port_id = ui.make_persistent_id("port");
-
-                    ui.add(
-                        egui::TextEdit::singleline(&mut addr.4)
-                            .desired_width(field_width)
-                            .id(port_id),
-                    );
-                    ui.label("   port should be between 2000 and 10000");
-                    sanitize_port_segment(&mut addr.4);
-                });
-
-                ui.add_space(8.0);
-
-                // Centered horizontal layout for the ENTER button below the IP boxes.
-                ui.horizontal(|ui| {
-                    if ui.button("ENTER").clicked() {
-                        // Remove leading zeros from each IP segment.
+                if addr.0 != "" && addr.1 != "" && addr.2 != "" && addr.3 != "" && !thread_launched{
+                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
+                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("ENTER")).clicked() {
                         addr.0 = remove_leading_zeros(&addr.0);
                         addr.1 = remove_leading_zeros(&addr.1);
                         addr.2 = remove_leading_zeros(&addr.2);
                         addr.3 = remove_leading_zeros(&addr.3);
+                        addr.4 = "8080".to_string();
                         inserted_addr = Some(format!("{}.{}.{}.{}:{}", addr.0, addr.1, addr.2, addr.3, addr.4));
                         enter_pressed = true;
                     }
-                })
+                }
+                else {
+                    ui.visuals_mut().widgets.active.bg_fill = Color32::LIGHT_GRAY;
+                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::LIGHT_GRAY;
+                    ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("ENTER"));
+                }
+                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
+                ui.add_space(8.0);
+                if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
+                    abort = true;
+                }
+
+            });
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.vertical(|ui| {
+                ui.add_space(8.0);
+                ui.label("IP ADDRESS:");
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let field_width = 50.0;
+                    let ip0_id = ui.make_persistent_id("ip0");
+                    let ip1_id = ui.make_persistent_id("ip1");
+                    let ip2_id = ui.make_persistent_id("ip2");
+                    let ip3_id = ui.make_persistent_id("ip3");
+                    ui.add(egui::TextEdit::singleline(&mut addr.0).desired_width(field_width).id(ip0_id));
+                    ui.label(".");
+                    ui.add(egui::TextEdit::singleline(&mut addr.1).desired_width(field_width).id(ip1_id));
+                    ui.label(".");
+                    ui.add(egui::TextEdit::singleline(&mut addr.2).desired_width(field_width).id(ip2_id));
+                    ui.label(".");
+                    ui.add(egui::TextEdit::singleline(&mut addr.3).desired_width(field_width).id(ip3_id));
+                    sanitize_ip_segment(&mut addr.0);
+                    sanitize_ip_segment(&mut addr.1);
+                    sanitize_ip_segment(&mut addr.2);
+                    sanitize_ip_segment(&mut addr.3);
+                });
+                if err {
+                    ui.add_space(8.0);
+                    ui.heading(RichText::new("Can't connect: try again or change ip").color(Color32::RED));
+                }
+                else if thread_launched {
+                    ui.add_space(8.0);
+                    ui.heading(RichText::new("Trying to connect. Please wait...").color(Color32::YELLOW));
+                }
             });
         });
         (enter_pressed, inserted_addr, abort)
     }
 
-/*
-    pub fn waiting_viewers_ui(ctx: &Context, viewers_num: &mut usize, connected: &Vec<Receiver>) -> State {
-
-        let mut next_state = ServerSideConnection;
-
-        // Top panel with title and subtitle.
-        egui::TopBottomPanel::top("title")
-            .exact_height(TOP_PANEL_HEIGHT + 30.0) // Increased height for two lines.
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.add_space(8.0);
-                ui.heading("CONNECTING TO VIEWERS");
-                ui.add_space(4.0);
-                ui.label("Wait for viewers to log in");
-            });
-
-        egui::SidePanel::left("buttons")
-            .exact_width(SIDE_PANEL_WIDTH)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::YELLOW;
-                ui.add_space(8.0);
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
-                ui.add_space(8.0);
-                if ui.add(Button::new("MAIN MENU")).clicked() {
-                    next_state = MainMenu;
-                }
-            });
-
-        // Central panel with "Add Viewer" button.
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.add_space(16.0);
-            for i in 0..*viewers_num {
-                if let Some(address) = connected.iter().nth(i) {
-                    ui.label(format!("connected to {}", address.get_address()));
-                    ui.add_space(8.0);
-                }
-                else {
-                    ui.label("waiting ...");
-                    ui.add_space(8.0);
-                }
-            }
-            ui.add_space(8.0);
-            if ui.button("Add Viewer").clicked() && *viewers_num < MAX_CLIENTS {
-                *viewers_num += 1;
-            }
-            ui.add_space(8.0);
-            if ui.button("Remove Viewer").clicked() && *viewers_num > 1 {
-                *viewers_num -= 1;
-            }
-        });
-
-        next_state
-    }
-*/
     pub fn set_socket_ui(ctx: &Context, ready: bool) -> State {
-
         let mut next_state = SetUpSender;
-
-        // Top panel with title and subtitle.
         egui::TopBottomPanel::top("title")
-            .exact_height(TOP_PANEL_HEIGHT + 30.0) // Increased height for two lines.
+            .exact_height(TOP_PANEL_HEIGHT + 30.0)
             .resizable(false)
             .show(ctx, |ui| {
                 ui.add_space(8.0);
@@ -638,43 +443,34 @@ pub mod ui {
                 ui.add_space(4.0);
                 ui.label("Please wait for server to set up");
             });
-
         egui::SidePanel::left("buttons")
             .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
             .show(ctx, |ui| {
+                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
+                ui.add_space(8.0);
+                if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("CONTINUE")).clicked() {
+                    next_state = Sending;
+                }
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
                 ui.add_space(8.0);
-                if ui.add(Button::new("MAIN MENU")).clicked() {
+                if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
                     next_state = MainMenu;
                 }
             });
-
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(16.0);
             if ready {
                 ui.heading("SERVER READY");
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
-                ui.add_space(8.0);
-                if ui.add(Button::new("CONTINUE")).clicked() {
-                    next_state = Sending;
-                }
-            }
-            else {
+            } else {
                 ui.heading("Waiting for server set up ...");
             }
-
         });
-
-
-
         next_state
     }
 
-
     pub fn connection_closed_ui(ctx: &Context) -> State {
         let mut next_state = ConnectionClosed;
-
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(ui.available_height() * 0.4);
             ui.vertical_centered(|ui| {
@@ -684,15 +480,11 @@ pub mod ui {
             ui.vertical_centered(|ui| {
                 let visual = ui.visuals_mut();
                 visual.widgets.active.weak_bg_fill = Color32::LIGHT_GREEN;
-                if ui.add(Button::new("MainMenu")).clicked() {
+                if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MainMenu")).clicked() {
                     next_state = MainMenu;
                 }
             });
         });
-
         next_state
     }
-
-
-
 }

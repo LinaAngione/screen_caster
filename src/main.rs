@@ -4,7 +4,6 @@ mod state_handler;
 mod key_handler;
 mod network;
 
-use std::env;
 use crate::capture::capture::{primary_monitor};
 use eframe::egui::{self, ColorImage, TextureHandle};
 use eframe::emath::Pos2;
@@ -20,7 +19,6 @@ use crate::state_handler::state::StateHandler;
 const FRAMERATE: usize = 30;
 const FRAMEPERIOD: f64 = 1.0 / (FRAMERATE as f64);
 const WAIT_FRAME: Duration = Duration::from_micros((FRAMEPERIOD * 1_000_000.0) as u64);
-const WINDOW_NAME: &str = "Ez Stream";
 
 struct MouseDragHandler {
     start_pos: Pos2,
@@ -39,9 +37,6 @@ impl Default for MouseDragHandler {
 }
 
 fn main() -> eframe::Result {
-
-    //todo remove
-    //env::set_var("RUST_BACKTRACE", "1");
 
     //configure the native window options
     let vpb = ViewportBuilder {

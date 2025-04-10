@@ -1,17 +1,16 @@
 pub mod network {
-    use std::collections::{BTreeMap, HashSet};
-    use std::io::ErrorKind;
-    use std::net::SocketAddr;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Duration;
+    use std::io;
+    use crate::capture::capture::decompress_image;
     use image::RgbImage;
     use local_ip_address::local_ip;
+    use std::io::ErrorKind;
+    use std::net::SocketAddr;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
-    use tokio::sync::Mutex;
     use tokio::time::timeout;
-    use crate::capture::capture::{compress_image, decompress_image};
 
     pub(crate) const MAX_CLIENTS: usize = 4;
     pub const CLOSE_CONNECTION_CODE:u64 = 0xFFFF_FFFF_FFFF_FFFF;
@@ -138,12 +137,7 @@ pub mod network {
             }
         }
 
-
-        pub fn number_of_receivers(&self) -> usize {
-            self.receivers_list.len()
-        }
-
-        pub async fn wait_for_client(listener: TcpListener, stop: Arc<AtomicBool>) -> Result<((TcpStream, SocketAddr), TcpListener), std::io::Error> {
+        pub async fn wait_for_client(listener: TcpListener, stop: Arc<AtomicBool>) -> Result<((TcpStream, SocketAddr), TcpListener), io::Error> {
 
             let mut stream;
             loop {
@@ -159,18 +153,17 @@ pub mod network {
     /// <b>socket</b> used to receive images and send messages to the server
     pub struct Receiver {
         socket: TcpStream,
-        quality: Quality,
     }
 
     impl Receiver {
 
-        pub async fn new(address: SocketAddr) -> Receiver {
-            let socket = TcpStream::connect(address).await.unwrap();
-            println!("RECEIVER: connected to {}", socket.peer_addr().unwrap());
-            Receiver{
-                socket,
-                quality: Quality::Normal,
-            }
+        pub async fn new(address: SocketAddr) -> Result<Receiver, io::Error> {
+            let socket = TcpStream::connect(address).await?;
+            println!("RECEIVER: connected to {}", socket.peer_addr()?);
+            Ok(
+                Receiver {
+                    socket,
+            })
         }
 
 
@@ -206,15 +199,6 @@ pub mod network {
                 }
             }
         }
-
-        pub async fn send_quality_request(&mut self, quality: Quality) {
-            if quality != self.quality {
-                if self.socket.write_all(quality.map_to_quality_level().to_be_bytes().as_ref()).await.is_ok() {
-                    self.quality = quality;
-                }
-            }
-        }
-
     }
 
 }
