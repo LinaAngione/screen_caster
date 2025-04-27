@@ -1,7 +1,7 @@
 pub mod capture {
     use std::io::Cursor;
     use egui::{pos2, ColorImage};
-    use image::{DynamicImage, ExtendedColorType, GenericImageView, ImageFormat, RgbImage, Rgba};
+    use image::{imageops, DynamicImage, ExtendedColorType, GenericImageView, ImageFormat, RgbImage, Rgba};
     use image::codecs::jpeg::JpegEncoder;
     use image::ImageFormat::Jpeg;
     use xcap::image::{RgbaImage};
@@ -127,7 +127,15 @@ pub mod capture {
 
         RgbImage::from_raw(width, height, cropped_pixels).expect("Failed to crop image")
     }
+    pub fn safe_crop_image(img: &RgbImage, x: u32, y: u32, w: u32, h: u32) -> RgbImage {
+        let img_w = img.width();
+        let img_h = img.height();
 
+        let w = w.min(img_w.saturating_sub(x));
+        let h = h.min(img_h.saturating_sub(y));
+
+        imageops::crop_imm(img, x, y, w, h).to_image()
+    }
 
     pub fn image_from_path(path: &str) -> Option<ColorImage>{
         if let Ok(image) = image::open(path) {

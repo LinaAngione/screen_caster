@@ -1,11 +1,11 @@
 pub mod state{
     use std::net::SocketAddr;
     use std::str::FromStr;
-    use crate::capture::capture::{as_color_image, capture, compress_image, crop_image, screenshot_monitors};
+    use crate::capture::capture::{as_color_image, capture, compress_image, safe_crop_image, screenshot_monitors};
     use crate::network::network::*;
     use crate::quality::quality::Quality;
     use crate::state_handler::state::State::*;
-    use crate::ui::ui::{key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, set_socket_ui, write_ip_ui};
+    use crate::ui::ui::{ key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, set_socket_ui, write_ip_ui};
     use crate::{MyApp, FRAMERATE};
     use eframe::epaint::textures::TextureOptions;
     use eframe::epaint::ColorImage;
@@ -35,7 +35,7 @@ pub mod state{
     }
 
     pub struct StateHandler {
-        state: State,
+        pub(crate) state: State,
         previous_state: State,
         monitor_count: usize,
         runtime: Runtime,
@@ -131,12 +131,13 @@ pub mod state{
                     //todo send flag that tells receiver to black the screen
                     //if app.keys.key_pressed("HIDE") {
                     //}
-
                     //start a thread that waits for a new receiver to join
-                    if self.listener.is_some() && self.receivers_number < MAX_CLIENTS {
+
+                    if self.listener.is_some() && self.receivers_number  < MAX_CLIENTS {
                         let listener = self.listener.take().unwrap();
                         self.accept_connection_handler = Some(self.runtime.spawn(async move {listener.accept().await}));
                     }
+
                     //if thread end -> add new receiver to the list
                     if self.accept_connection_handler.is_some() {
                         if self.accept_connection_handler.as_ref().unwrap().is_finished() {
@@ -148,14 +149,28 @@ pub mod state{
                                 lock.add_receiver(socket);
                                 self.receivers_number = lock.number_of_receivers();
                             }
+
                         }
                     }
 
                    //capture, display and send screen image
                    if let Ok(mut img) = capture(&app.monitor) {
                        //crop image if necessary to previously selected area
+
                        if let Some(rect) = app.crop {
-                           img = crop_image(&img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
+                           let x = rect.min.x.round().clamp(0.0, img.width() as f32) as u32;
+                           let y = rect.min.y.round().clamp(0.0, img.height() as f32) as u32;
+                           let mut w = rect.width().round().max(1.0) as u32;
+                           let mut h = rect.height().round().max(1.0) as u32;
+
+                           // clamp finali
+                           if x + w > img.width() {
+                               w = img.width().saturating_sub(x);
+                           }
+                           if y + h > img.height() {
+                               h = img.height().saturating_sub(y);
+                           }
+                           img = safe_crop_image(&img, x, y, w, h);
                        }
 
                        // Spawn an asynchronous task to compress and send the image to the peer.
@@ -176,12 +191,16 @@ pub mod state{
                        });
 
                        //set image as texture after conversion in the appropriate format(ColorImage)
-                       app.texture = Some(ctx.load_texture("image_texture", as_color_image(img), TextureOptions::LINEAR));
+                       app.texture = Some(ctx.load_texture("image_texture", as_color_image(img), Default::default()));
                        //reset timer that control framerate
                        app.timer = Instant::now();
                    }
-
-                   self.state = sender_ui(ctx, app);
+                    // 5) Se siamo in modalità resize, disegniamo l’overlay
+                    if app.resize {
+                        portion_selection_ui(ctx, app);  // non cambia stato
+                        self.state=Sending;
+                    }else{
+                        self.state = sender_ui(ctx, app);}
                 }
 
                 ConnectReceiver => {
@@ -248,8 +267,10 @@ pub mod state{
                     self.state = monitor_selection_ui(ctx, app, app.monitor_preview.clone());
                 }
 
-                PortionSelection => {
-                    self.state = portion_selection_ui(ctx, app);
+               PortionSelection => {
+                    // Show the portion selection UI overlay
+                    portion_selection_ui(ctx, app);
+
                 }
 
                 KeysCustomization => {
@@ -285,19 +306,20 @@ pub mod state{
         }
     }
 
-/*
-//todo implement a messaging system between client and server
 
-    impl Drop for StateHandler {
-        fn drop(&mut self) {
-            //client signal to server its disconnection
-            if self.client.is_client() {
-                let socket = self.socket.clone().unwrap();
-                let server_addr = self.server_address.clone();
-                self.runtime.block_on(async { async_client_close_connection(socket, server_addr).await })
-            };
+    /*
+    //todo implement a messaging system between client and server
+    
+        impl Drop for StateHandler {
+            fn drop(&mut self) {
+                //client signal to server its disconnection
+                if self.client.is_client() {
+                    let socket = self.socket.clone().unwrap();
+                    let server_addr = self.server_address.clone();
+                    self.runtime.block_on(async { async_client_close_connection(socket, server_addr).await })
+                };
+            }
         }
-    }
-*/
+    */
 
 }
