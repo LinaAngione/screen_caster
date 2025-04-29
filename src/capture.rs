@@ -1,4 +1,7 @@
 pub mod capture {
+    use std::io::Cursor;
+    use egui::{pos2, ColorImage};
+    use image::{imageops, DynamicImage, ExtendedColorType, GenericImageView, ImageFormat, RgbImage, Rgba};
     use egui::ColorImage;
     use image::codecs::jpeg::JpegEncoder;
     use image::ImageFormat::Jpeg;
@@ -70,7 +73,7 @@ pub mod capture {
                 let orig_y = y + j;
 
                 let pixel_index = (orig_y * img.width() + orig_x) as usize;
-                let pixel_slice = img.pixels().nth(pixel_index).unwrap().0.as_slice();
+                let pixel_slice = img.pixels().nth(pixel_index).unwrap().0.as_slice();   //todo check if work correctly
                 for p in pixel_slice {
                     cropped_pixels.push(*p);
                 }
@@ -78,6 +81,14 @@ pub mod capture {
         }
 
         RgbImage::from_raw(width, height, cropped_pixels).expect("Failed to crop image")
+    }
+    pub fn safe_crop_image(img: &RgbImage, x: u32, y: u32, w: u32, h: u32) -> RgbImage {
+        let img_w = img.width();
+        let img_h = img.height();
+        let w = w.min(img_w.saturating_sub(x));
+        let h = h.min(img_h.saturating_sub(y));
+
+        imageops::crop_imm(img, x, y, w, h).to_image()
     }
 
     pub fn screenshot_monitors() -> Vec<ColorImage> {

@@ -1,4 +1,7 @@
 pub mod ui {
+    use std::sync::MutexGuard;
+use std::time::Duration;
+    use device_query::{DeviceQuery, DeviceState};
     use crate::capture::capture::get_monitors;
     use crate::network::network::Quality;
     use crate::state_handler::state::State;
@@ -8,14 +11,24 @@ pub mod ui {
     use egui::load::SizedTexture;
     use egui::ViewportCommand::Fullscreen;
     use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
+    use egui::accesskit::Role::Main;
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 115.0;
     const BUTTON_WIDTH: f32 = 90.0;
     const BUTTON_HEIGHT: f32 = 40.0;
 
-    pub fn main_menu_ui(ctx: &Context) -> State {
+    pub fn main_menu_ui(ctx: &Context,app: &mut MyApp) -> State {
         let mut next_state = MainMenu;
+
+        if(app.escape==true){
+
+            //esci dall'appl
+            app.escape=false;
+
+        }
+
+        app.escape=false;
         egui::SidePanel::left("buttons")
             .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
@@ -45,61 +58,137 @@ pub mod ui {
 
     pub fn sender_ui(ctx: &Context, app: &mut MyApp, quality: &mut Quality) -> State {
         let mut next_state = Sending;
-        app.keys.update_keys_on_press(ctx);
-        egui::TopBottomPanel::top("title")
-            .exact_height(TOP_PANEL_HEIGHT)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.add_space(8.0);
-                ui.heading("STREAMING");
+
+        if app.fullscreen {
+
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.centered_and_justified(|ui| {
+                    if let Some(texture) = &app.texture {
+                        let size = texture.size_vec2();
+                        let scale = Vec2::new(ctx.screen_rect().width() / size.x, ctx.screen_rect().height() / size.y);
+                        ui.image(texture);
+                    }
+                });
             });
-        egui::SidePanel::left("buttons")
-            .exact_width(SIDE_PANEL_WIDTH)
-            .resizable(false)
-            .show(ctx, |ui| {
-                if app.crop.is_some() {
-                    ui.add_space(8.0);
-                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
-                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("FULL SIZE")).clicked() {
-                        app.crop = None;
-                    }
-                } else {
-                    ui.add_space(8.0);
-                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
-                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("RESIZE")).clicked() {
-                        app.drag = MouseDragHandler::default();
-                        next_state = PortionSelection;
-                    }
-                }
-                ui.add_space(8.0);
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
-                egui::ComboBox::new("quality_combo", "")
-                    .selected_text("\n  QUALITY\n")
-                    .width(BUTTON_WIDTH)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(quality, Quality::Low, "Low");
-                        ui.selectable_value(quality, Quality::Normal, "Base");
-                        ui.selectable_value(quality, Quality::High, "High");
-                        ui.selectable_value(quality, Quality::Max, "Best");
+            if(app.escape==true){
+                next_state=Sending;
+                app.fullscreen=false;
+                app.escape=false;
+            }
+
+        }
+        else if(app.escape==true){
+            next_state=MonitorSelection;
+            app.escape=false;
+            app.fullscreen=false;
+            app.resize=false;
+
+        }
+        else if app.crop.is_some() { //siamo in resize
+            egui::TopBottomPanel::top("clear_crop_panel")
+                .resizable(false)
+                .exact_height(40.0)
+                .show(ctx, |ui| {
+                    ui.horizontal_centered(|ui| {
+                        if ui.button("BACK").clicked() {
+                            println!("Rimozione crop manuale");
+                            app.crop = None;
+                            app.resize=false;
+                            app.fullscreen=false;
+                            app.escape=false;
+                            next_state=Sending;
+                        }
                     });
-                ui.add_space(8.0);
-                ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
-                if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
-                    next_state = MainMenu;
-                }
-            });
+                });
+
+        }
+
+        else {
+            //handle hotkeys
+            //app.keys.update_keys_on_press(ctx);
+            egui::TopBottomPanel::top("title")
+                .exact_height(TOP_PANEL_HEIGHT)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.add_space(8.0);
+                    ui.heading("STREAMING");
+                });
+
+            egui::SidePanel::left("buttons")
+                .exact_width(SIDE_PANEL_WIDTH)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    if app.crop.is_some() {
+                        ui.add_space(8.0);
+                        ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
+                        if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("FULL SIZE")).clicked() {
+                            app.crop = None;
+                            app.fullscreen = true;
+                            app.resize=false;
+                            app.escape=false;
+                            println!("app.fullscreen è: {}",app.fullscreen)
+
+
+                        }
+                    } else {
+                        ui.add_space(8.0);
+                        ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
+                        if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("RESIZE")).clicked() {
+                            app.drag = MouseDragHandler::default();
+                            app.resize=true;
+                            app.fullscreen=false;
+                            app.escape=false;
+                            //next_state = PortionSelection;
+                        }
+                    }
+                    ui.add_space(8.0);
+                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
+                    egui::ComboBox::new("quality_combo", "")
+                        .selected_text("\n  QUALITY\n")
+                        .width(BUTTON_WIDTH)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(quality, Quality::Low, "Low");
+                            ui.selectable_value(quality, Quality::Normal, "Base");
+                            ui.selectable_value(quality, Quality::High, "High");
+                            ui.selectable_value(quality, Quality::Max, "Best");
+                        });
+                    ui.add_space(8.0);
+                    ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
+                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
+                        next_state = MainMenu;
+                    }
+                });
+
         video_ui(ctx, app);
+
+
         next_state
     }
 
     pub fn receiver_ui(ctx: &Context, app: &mut MyApp, fullscreen: &mut bool) -> State {
         let mut next_state = Receiving;
-        app.keys.update_keys_on_press(ctx);
-        if app.keys.key_pressed("FULLSCREEN") {
-            *fullscreen = !fullscreen.clone();
-            ctx.send_viewport_cmd(Fullscreen(*fullscreen));
+
+        //handle hotkeys
+        // app.keys.update_keys_on_press(ctx);
+
+        //toggle fullscreen
+        if app.fullscreen {
+            /**fullscreen = !fullscreen.clone();
+                                    ctx.send_viewport_cmd(Fullscreen(*fullscreen));*/
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.centered_and_justified(|ui| {
+                    if let Some(texture) = &app.texture {
+                        let size = texture.size_vec2();
+                        ui.image(texture);
+                    }
+                });
+            });
         }
-        if !*fullscreen {
+        else if(app.escape){
+            next_state=ConnectReceiver;
+            app.escape=false;
+        }
+        else if !*fullscreen {
             egui::TopBottomPanel::top("title")
                 .exact_height(TOP_PANEL_HEIGHT)
                 .resizable(false)
@@ -111,6 +200,7 @@ pub mod ui {
                 .exact_width(SIDE_PANEL_WIDTH)
                 .resizable(false)
                 .show(ctx, |ui| {
+
                     ui.add_space(8.0);
                     ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
                     if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
@@ -124,6 +214,11 @@ pub mod ui {
 
     pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>) -> State {
         let mut next_state = MonitorSelection;
+
+        if(app.escape){
+            next_state=MainMenu;
+            app.escape=false;
+        }
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT * 2.0)
             .resizable(false)
@@ -168,8 +263,18 @@ pub mod ui {
         next_state
     }
 
-    pub fn portion_selection_ui(ctx: &Context, app: &mut MyApp) -> State {
-        let mut next_state = PortionSelection;
+    pub fn portion_selection_ui(ctx: &Context, app: &mut MyApp)->State {
+        let mut next_state = Sending;
+
+        if(app.escape==true){
+
+            next_state=Sending;
+            app.resize=false;
+            app.crop=None;
+            app.escape=false;
+
+        }
+
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT * 1.8)
             .resizable(false)
@@ -178,10 +283,15 @@ pub mod ui {
                 ui.horizontal(|ui| {
                     ui.add_space(1.0);
                     if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("BACK")).clicked(){
-                        next_state = Sending;
+                      //  next_state = Sending;
+                        app.resize=false;
+                        app.escape=false;
+                        app.fullscreen=false;
+
                     };
                     ui.add_space(2.0);
                     ui.heading("RESIZE AREA SHOWN");
+
                 });
                 ui.add_space(4.0);
                 ui.heading("drag with your mouse to select the area")
@@ -189,23 +299,33 @@ pub mod ui {
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.centered_and_justified(|ui| {
                 if let Some(ref mut texture) = &mut app.texture {
-                    let tex_size = texture.size();
-                    let tex_size_f32 = (tex_size[0] as f32, tex_size[1] as f32);
                     let available = ui.available_size();
-                    let scale_x = available[0] / tex_size_f32.0;
-                    let scale_y = available[1] / tex_size_f32.1;
-                    let scale = scale_x.min(scale_y);
-                    let scaled_size = (tex_size_f32.0 * scale, tex_size_f32.1 * scale);
+                    let tex_size = texture.size_vec2();
+                    let scale = (available.x / tex_size.x).min(available.y / tex_size.y);
+                    let display_size = tex_size * scale;
+                    let offset = Pos2::new(
+                        (available.x - display_size.x) / 2.0,
+                        (available.y - display_size.y) / 2.0,
+                    );
+
+
                     let mut sx1 = 0.0;
                     let mut sx2 = 0.0;
                     let mut sy1 = 0.0;
                     let mut sy2 = 0.0;
                     let mut square_renderable = false;
                     ctx.input(|i| {
-                        if i.pointer.button_pressed(egui::PointerButton::Primary) {
-                            app.drag.pressed = true;
-                            app.drag.start_pos = i.pointer.press_origin().unwrap();
+                        if i.pointer.button_pressed(PointerButton::Primary) {
+                            if let Some(pos) = i.pointer.press_origin() {
+                                app.drag.pressed = true;
+                                app.drag.start_pos = pos;
+                            } else {
+                                // Non iniziare il drag se non abbiamo un punto valido
+                                app.drag.pressed = false;
+                                return;
+                            }
                         }
+
                         if app.drag.pressed == true {
                             if let Some(s) = i.pointer.press_origin() {
                                 if let Some(f) = i.pointer.latest_pos() {
@@ -217,33 +337,51 @@ pub mod ui {
                                 }
                             }
                             if i.pointer.button_released(egui::PointerButton::Primary) {
-                                app.drag.end_pos = i.pointer.latest_pos().unwrap_or(app.drag.end_pos);
-                                let x_margin = ui.style().spacing.item_spacing.x * 1.0;
-                                let y_margin = ui.style().spacing.item_spacing.y * 3.0;
-                                let scale_correction = ((available[0] - scaled_size.0) / 2.0, (available[1] - scaled_size.1) / 2.0);
-                                let mut x1 = (app.drag.start_pos.x - x_margin - scale_correction.0) / scale;
-                                let mut y1 = (app.drag.start_pos.y - y_margin - scale_correction.1 - TOP_PANEL_HEIGHT * 1.8) / scale;
-                                let mut x2 = (app.drag.end_pos.x - x_margin - scale_correction.0) / scale;
-                                let mut y2 = (app.drag.end_pos.y - y_margin - scale_correction.1 - TOP_PANEL_HEIGHT * 1.8) / scale;
-                                if x1 > x2 {
-                                    std::mem::swap(&mut x1, &mut x2);
-                                }
-                                if y1 > y2 {
-                                    std::mem::swap(&mut y1, &mut y2);
-                                }
-                                if x1 < 0.0 { x1 = 0.0 };
-                                if y1 < 0.0 { y1 = 0.0 };
-                                if x2 > tex_size_f32.0 { x2 = tex_size_f32.0 };
-                                if y2 > tex_size_f32.1 { y2 = tex_size_f32.1 };
+                                println!("Rilevato rilascio del mouse!");
+
+                                app.drag.end_pos = i.pointer.latest_pos().unwrap_or(app.drag.start_pos);
+
+                                // Funzione di conversione
+                                let to_img = |p: Pos2| {
+                                    // sottraiamo l’offset e dividiamo per scale
+                                    let delta = p - offset;
+                                    Pos2::new((delta.x / scale).clamp(0.0, tex_size.x),
+                                              (delta.y / scale).clamp(0.0, tex_size.y))
+                                };
+
+                                let p1 = to_img(app.drag.start_pos);
+                                let p2 = to_img(app.drag.end_pos);
+
+                                // Retta in alto-sinistra e basso-dx
+                                let x1 = p1.x.min(p2.x);
+                                let y1 = p1.y.min(p2.y);
+                                let x2 = p1.x.max(p2.x);
+                                let y2 = p1.y.max(p2.y);
+
+                                // Applichiamo una dimensione minima di 5px
                                 if x2 - x1 > 5.0 && y2 - y1 > 5.0 {
-                                    app.crop = Some(Rect::from_min_max(Pos2::new(x1, y1), Pos2::new(x2, y2)));
+                                    app.crop = Some(Rect::from_min_max(
+                                        Pos2::new(x1, y1),
+                                        Pos2::new(x2, y2),
+                                    ));
+                                    println!(" crop impostato su {:?}", app.crop);
+                                } else {
+                                    println!(" crop troppo piccolo: w={} h={}", x2 - x1, y2 - y1);
                                 }
-                                next_state = Sending;
+
+                                println!("Crop: {:?}", app.crop);
+                                println!("Invio porzione: x={}, y={}", x1, y1);
+                                app.drag.pressed = false;
+                                // app.resize=false;
+
                             }
                         }
                     });
-                    ui.add_sized(scaled_size, Image::from_texture(
-                        SizedTexture::new(texture.id(), scaled_size)));
+
+                    ui.add_sized(display_size, Image::from_texture(
+                        SizedTexture::new(texture.id(), display_size)));
+
+                    //square highlighter of crop area handling
                     if app.drag.pressed {
                         if sx1 > sx2 {
                             std::mem::swap(&mut sx1, &mut sx2);
@@ -262,11 +400,19 @@ pub mod ui {
                 }
             });
         });
+        ctx.request_repaint();
         next_state
     }
 
+
     pub fn key_customization_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = KeysCustomization;
+        if(app.escape==true){
+
+            next_state=MainMenu;
+            app.escape=false;
+
+        }
         egui::TopBottomPanel::top("top_panel")
             .exact_height(TOP_PANEL_HEIGHT)
             .resizable(false)
@@ -284,6 +430,7 @@ pub mod ui {
         egui::CentralPanel::default().show(ctx, |ui| {
             match app.changing_keys.clone() {
                 None => {
+                    //app.keys.iter().sort_by(|(k1, _, _), (k2, _, _)| {k1.len().cmp(&k2.len())});
                     let mut max_width = None;
                     for k in app.keys.iter() {
                         ui.add_space(8.0);
@@ -299,15 +446,39 @@ pub mod ui {
                                 ui.heading(k.name().clone()).rect.width()
                             };
                             ui.add_space(max_width.unwrap() * 3.0 - w);
-                            ui.heading(format!("{:?}", k.key()).to_uppercase());
+                            let keycode = app
+                                .keys
+                                .get_keycode_for_hotkey(k.key().clone())
+                                .map(|kc| format!("{:?}", kc))
+                                .unwrap_or_else(|| "-".to_string());
+                            ui.heading(keycode);
+
                         });
                     }
                 }
-                Some((name, _)) => {
+
+                Some((name, hotkey)) => {
                     ui.centered_and_justified(|ui| {
                         ui.heading("Press any key...");
                     });
-                    if app.keys.change_key(name, ctx) {
+                    // Provo a leggere il primo Keycode premuto
+                    let device = DeviceState::new();
+                    let keys = device.get_keys();
+                    if !keys.is_empty() {
+                        // Prendo il primo tasto che trovo
+                        let new_code = keys[0].clone();
+
+                        // Faccio il rebind nella key handler
+                        app.keys.rebind(hotkey.clone(), new_code.clone());
+
+                        // 3.3) Aggiorna anche la shared_map per il thread
+                        {
+                            let mut km = app.shared_map.lock().unwrap();
+                            km.retain(|_, v| v != &hotkey);
+                            km.insert(new_code, hotkey.clone());
+                        }
+
+                        // Esco dalla modalità cambia
                         app.changing_keys = None;
                     }
                 }
@@ -355,9 +526,19 @@ pub mod ui {
 
     pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String), err: bool, thread_launched: bool) -> (bool, Option<String>, bool) {
         let mut inserted_addr = None;
-        app.keys.update_keys_on_press(ctx);
+        let mut next_state=ConnectReceiver;
+
+        app.keys.update_keys_on_press(ctx, &app.hotkey_receiver);
         let mut abort = false;
         let mut enter_pressed = false;
+
+        if(app.escape){
+
+            next_state=MainMenu;
+            app.escape=false;
+
+        }
+        // Top panel with title and subtitle.
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT + 30.0)
             .resizable(false)
@@ -392,8 +573,8 @@ pub mod ui {
                 ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
                 ui.add_space(8.0);
                 if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
-                    abort = true;
-                }
+                    //abort = true;
+                    next_state=MainMenu;                }
 
             });
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -429,11 +610,16 @@ pub mod ui {
                 }
             });
         });
-        (enter_pressed, inserted_addr, abort)
+        (enter_pressed, inserted_addr, abort,next_state)
     }
 
-    pub fn set_socket_ui(ctx: &Context, ready: bool) -> State {
+        pub fn set_socket_ui(ctx: &Context, ready: bool,app: &mut MyApp) -> State {
         let mut next_state = SetUpSender;
+        if(app.escape==true){
+            next_state=MonitorSelection;
+            app.escape=false;
+        }
+        // Top panel with title and subtitle.
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT + 30.0)
             .resizable(false)
@@ -487,4 +673,6 @@ pub mod ui {
         });
         next_state
     }
+
+
 }

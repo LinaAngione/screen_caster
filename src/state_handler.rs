@@ -1,8 +1,12 @@
 pub mod state{
     use crate::capture::capture::{as_color_image, capture, compress_image, crop_image, screenshot_monitors};
+    use std::net::SocketAddr;
+    use std::str::FromStr;
+    use crate::capture::capture::{as_color_image, capture, compress_image, safe_crop_image, screenshot_monitors};
     use crate::network::network::*;
     use crate::state_handler::state::State::*;
     use crate::ui::ui::{connection_closed_ui, key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, set_socket_ui, write_ip_ui};
+    use crate::ui::ui::{ key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, set_socket_ui, write_ip_ui};
     use crate::{MyApp, FRAMERATE};
     use eframe::epaint::textures::TextureOptions;
     use eframe::epaint::ColorImage;
@@ -36,7 +40,7 @@ pub mod state{
     }
 
     pub struct StateHandler {
-        state: State,
+        pub(crate) state: State,
         previous_state: State,
         monitor_count: usize,
         runtime: Runtime,
@@ -138,7 +142,7 @@ pub mod state{
 
                 MainMenu => {
                     if !self.reset { self.reset() };
-                    self.state = main_menu_ui(ctx);
+                    self.state = main_menu_ui(ctx, app);
                 }
 
                 SetUpSender => {
@@ -156,7 +160,7 @@ pub mod state{
                             self.sender_setup_finished = true;
                         }
                     }
-                    self.state = set_socket_ui(ctx, self.sender_setup_finished);
+                    self.state = set_socket_ui(ctx, self.sender_setup_finished,app);
                 }
 
                 Sending => {
@@ -167,6 +171,7 @@ pub mod state{
                         let stop = self.cancel_accept_connection.clone();
                         self.accept_connection_handler = Some(self.runtime.spawn(async move { Sender::wait_for_client(listener, stop).await }));
                     }
+
                     //if thread end -> add new receiver to the list
                     if self.accept_connection_handler.is_some() {
                         if self.accept_connection_handler.as_ref().unwrap().is_finished() {
@@ -180,18 +185,30 @@ pub mod state{
                                 lock.add_receiver(socket);
                                 self.listener = Some(listener);
                             }
+
                         }
                     }
-
-                    //image handling
                     if !app.keys.key_pressed("PAUSE") {
-                        //capture, display and send screen image
-                        if let Ok(mut img) = capture(&app.monitor) {
-                            //crop image if necessary to previously selected area
-                            if let Some(rect) = app.crop {
-                                img = crop_image(&img, rect.min.x as u32, rect.min.y as u32, rect.width() as u32, rect.height() as u32);
-                            }
+                   //capture, display and send screen image
+                   if let Ok(mut img) = capture(&app.monitor) {
+                       //crop image if necessary to previously selected area
 
+                       if let Some(rect) = app.crop {
+                           let x = rect.min.x.round().clamp(0.0, img.width() as f32) as u32;
+                           let y = rect.min.y.round().clamp(0.0, img.height() as f32) as u32;
+                           let mut w = rect.width().round().max(1.0) as u32;
+                           let mut h = rect.height().round().max(1.0) as u32;
+
+                           // clamp finali
+                           if x + w > img.width() {
+                               w = img.width().saturating_sub(x);
+                           }
+                           if y + h > img.height() {
+                               h = img.height().saturating_sub(y);
+                           }
+                           img = safe_crop_image(&img, x, y, w, h);
+                       }
+}
                             // Spawn an asynchronous task to compress and send the image to the peer.
                             let sender_arc = self.sender.clone().unwrap();
                             let image_clone = img.clone();
@@ -215,15 +232,17 @@ pub mod state{
                                 }
                             });
 
-                            //set image as texture after conversion in the appropriate format(ColorImage)
-                            app.texture = Some(ctx.load_texture("image_texture", as_color_image(img), TextureOptions::LINEAR));
-                            //reset timer that control framerate
-                            app.timer = Instant::now();
-                        }
-                    }
-
-                    //ui update
-                    self.state = sender_ui(ctx, app, &mut self.quality);
+                       //set image as texture after conversion in the appropriate format(ColorImage)
+                       app.texture = Some(ctx.load_texture("image_texture", as_color_image(img), Default::default()));
+                       //reset timer that control framerate
+                       app.timer = Instant::now();
+                   }
+                    // 5) Se siamo in modalità resize, disegniamo l’overlay
+                    if app.resize {
+                        portion_selection_ui(ctx, app);  // non cambia stato
+                        self.state=Sending;
+                    }else{
+                        self.state = sender_ui(ctx, app, &mut self.quality);}
                 }
 
                 ConnectReceiver => {
@@ -334,8 +353,10 @@ pub mod state{
                     self.state = monitor_selection_ui(ctx, app, app.monitor_preview.clone());
                 }
 
-                PortionSelection => {
-                    self.state = portion_selection_ui(ctx, app);
+               PortionSelection => {
+                    // Show the portion selection UI overlay
+                    portion_selection_ui(ctx, app);
+
                 }
 
                 KeysCustomization => {
