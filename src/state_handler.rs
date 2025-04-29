@@ -183,7 +183,7 @@ pub mod state{
                             }
                         }
                     }
-                    if !app.keys.key_pressed("PAUSE") {
+                    if !app.paused {
                         //capture, display and send screen image
                         if let Ok(mut img) = capture(&app.monitor) {
                             //crop image if necessary to previously selected area
@@ -207,7 +207,7 @@ pub mod state{
                             // Spawn an asynchronous task to compress and send the image to the peer.
                             let sender_arc = self.sender.clone().unwrap();
                             let image_clone = img.clone();
-                            let hide = app.keys.key_pressed("HIDE");
+                            let hide = app.show_white_screen;
                             let quality = self.quality.map_to_quality_level();
                             self.runtime.spawn(async move {
                                 if hide {
@@ -231,13 +231,13 @@ pub mod state{
                             //reset timer that control framerate
                             app.timer = Instant::now();
                         }
-                        // 5) Se siamo in modalità resize, disegniamo l’overlay
-                        if app.resize {
-                            portion_selection_ui(ctx, app);  // non cambia stato
-                            self.state = Sending;
-                        } else {
-                            self.state = sender_ui(ctx, app, &mut self.quality);
-                        }
+                    }
+                    // 5) Se siamo in modalità resize, disegniamo l’overlay
+                    if app.resize {
+                        portion_selection_ui(ctx, app);  // non cambia stato
+                        self.state = Sending;
+                    } else {
+                        self.state = sender_ui(ctx, app, &mut self.quality);
                     }
                 }
 
