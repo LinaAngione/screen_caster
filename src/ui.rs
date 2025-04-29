@@ -1,34 +1,30 @@
 pub mod ui {
-    use std::sync::MutexGuard;
-use std::time::Duration;
-    use device_query::{DeviceQuery, DeviceState};
     use crate::capture::capture::get_monitors;
+    use crate::egui::PointerButton;
     use crate::network::network::Quality;
     use crate::state_handler::state::State;
     use crate::state_handler::state::State::*;
     use crate::{MouseDragHandler, MyApp};
+    use device_query::{DeviceQuery, DeviceState};
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
-    use egui::ViewportCommand::Fullscreen;
     use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
-    use egui::accesskit::Role::Main;
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 115.0;
     const BUTTON_WIDTH: f32 = 90.0;
     const BUTTON_HEIGHT: f32 = 40.0;
 
-    pub fn main_menu_ui(ctx: &Context,app: &mut MyApp) -> State {
+    pub fn main_menu_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = MainMenu;
 
-        if(app.escape==true){
+        if (app.escape == true) {
 
             //esci dall'appl
-            app.escape=false;
-
+            app.escape = false;
         }
 
-        app.escape=false;
+        app.escape = false;
         egui::SidePanel::left("buttons")
             .exact_width(SIDE_PANEL_WIDTH)
             .resizable(false)
@@ -59,30 +55,28 @@ use std::time::Duration;
     pub fn sender_ui(ctx: &Context, app: &mut MyApp, quality: &mut Quality) -> State {
         let mut next_state = Sending;
 
-        if app.fullscreen {
+        if app.escape == true {
+            app.escape = false;
+            app.fullscreen = false;
+            app.resize = false;
+            return MonitorSelection;
+        }
 
+        if app.fullscreen {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.centered_and_justified(|ui| {
                     if let Some(texture) = &app.texture {
                         let size = texture.size_vec2();
-                        let scale = Vec2::new(ctx.screen_rect().width() / size.x, ctx.screen_rect().height() / size.y);
+                        //let scale = Vec2::new(ctx.screen_rect().width() / size.x, ctx.screen_rect().height() / size.y);
                         ui.image(texture);
                     }
                 });
             });
-            if(app.escape==true){
-                next_state=Sending;
-                app.fullscreen=false;
-                app.escape=false;
+            if app.escape == true {
+                next_state = Sending;
+                app.fullscreen = false;
+                app.escape = false;
             }
-
-        }
-        else if(app.escape==true){
-            next_state=MonitorSelection;
-            app.escape=false;
-            app.fullscreen=false;
-            app.resize=false;
-
         }
         else if app.crop.is_some() { //siamo in resize
             egui::TopBottomPanel::top("clear_crop_panel")
@@ -93,16 +87,14 @@ use std::time::Duration;
                         if ui.button("BACK").clicked() {
                             println!("Rimozione crop manuale");
                             app.crop = None;
-                            app.resize=false;
-                            app.fullscreen=false;
-                            app.escape=false;
-                            next_state=Sending;
+                            app.resize = false;
+                            app.fullscreen = false;
+                            app.escape = false;
+                            next_state = Sending;
                         }
                     });
                 });
-
         }
-
         else {
             //handle hotkeys
             //app.keys.update_keys_on_press(ctx);
@@ -121,28 +113,29 @@ use std::time::Duration;
                     if app.crop.is_some() {
                         ui.add_space(8.0);
                         ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
+
                         if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("FULL SIZE")).clicked() {
                             app.crop = None;
                             app.fullscreen = true;
-                            app.resize=false;
-                            app.escape=false;
-                            println!("app.fullscreen è: {}",app.fullscreen)
-
-
+                            app.resize = false;
+                            app.escape = false;
+                            println!("app.fullscreen è: {}", app.fullscreen)
                         }
-                    } else {
+                    }
+                    else {
                         ui.add_space(8.0);
                         ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
                         if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("RESIZE")).clicked() {
                             app.drag = MouseDragHandler::default();
-                            app.resize=true;
-                            app.fullscreen=false;
-                            app.escape=false;
+                            app.resize = true;
+                            app.fullscreen = false;
+                            app.escape = false;
                             //next_state = PortionSelection;
                         }
                     }
                     ui.add_space(8.0);
                     ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
+
                     egui::ComboBox::new("quality_combo", "")
                         .selected_text("\n  QUALITY\n")
                         .width(BUTTON_WIDTH)
@@ -159,6 +152,8 @@ use std::time::Duration;
                     }
                 });
 
+
+        }
         video_ui(ctx, app);
 
 
@@ -174,7 +169,7 @@ use std::time::Duration;
         //toggle fullscreen
         if app.fullscreen {
             /**fullscreen = !fullscreen.clone();
-                                    ctx.send_viewport_cmd(Fullscreen(*fullscreen));*/
+                                                                                                            ctx.send_viewport_cmd(Fullscreen(*fullscreen));*/
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.centered_and_justified(|ui| {
                     if let Some(texture) = &app.texture {
@@ -183,12 +178,10 @@ use std::time::Duration;
                     }
                 });
             });
-        }
-        else if(app.escape){
-            next_state=ConnectReceiver;
-            app.escape=false;
-        }
-        else if !*fullscreen {
+        } else if (app.escape) {
+            next_state = ConnectReceiver;
+            app.escape = false;
+        } else if !*fullscreen {
             egui::TopBottomPanel::top("title")
                 .exact_height(TOP_PANEL_HEIGHT)
                 .resizable(false)
@@ -200,7 +193,6 @@ use std::time::Duration;
                 .exact_width(SIDE_PANEL_WIDTH)
                 .resizable(false)
                 .show(ctx, |ui| {
-
                     ui.add_space(8.0);
                     ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
                     if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
@@ -215,9 +207,9 @@ use std::time::Duration;
     pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>) -> State {
         let mut next_state = MonitorSelection;
 
-        if(app.escape){
-            next_state=MainMenu;
-            app.escape=false;
+        if (app.escape) {
+            next_state = MainMenu;
+            app.escape = false;
         }
         egui::TopBottomPanel::top("title")
             .exact_height(TOP_PANEL_HEIGHT * 2.0)
@@ -252,7 +244,7 @@ use std::time::Duration;
                     let scale_y = available[1] / tex_size_f32.1;
                     let scale = scale_x.min(scale_y);
                     let scaled_size = (tex_size_f32.0 * scale / n, tex_size_f32.1 * scale / n);
-                    if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked(){
+                    if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked() {
                         app.monitor = get_monitors().into_iter().nth(cnt).unwrap();
                         next_state = SetUpSender;
                     }
@@ -263,16 +255,14 @@ use std::time::Duration;
         next_state
     }
 
-    pub fn portion_selection_ui(ctx: &Context, app: &mut MyApp)->State {
+    pub fn portion_selection_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = Sending;
 
-        if(app.escape==true){
-
-            next_state=Sending;
-            app.resize=false;
-            app.crop=None;
-            app.escape=false;
-
+        if (app.escape == true) {
+            next_state = Sending;
+            app.resize = false;
+            app.crop = None;
+            app.escape = false;
         }
 
         egui::TopBottomPanel::top("title")
@@ -282,16 +272,14 @@ use std::time::Duration;
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.add_space(1.0);
-                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("BACK")).clicked(){
-                      //  next_state = Sending;
-                        app.resize=false;
-                        app.escape=false;
-                        app.fullscreen=false;
-
+                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("BACK")).clicked() {
+                        //  next_state = Sending;
+                        app.resize = false;
+                        app.escape = false;
+                        app.fullscreen = false;
                     };
                     ui.add_space(2.0);
                     ui.heading("RESIZE AREA SHOWN");
-
                 });
                 ui.add_space(4.0);
                 ui.heading("drag with your mouse to select the area")
@@ -390,7 +378,7 @@ use std::time::Duration;
                             std::mem::swap(&mut sy1, &mut sy2);
                         }
                         if sx2 - sx1 > 8.0 && sy2 - sy1 > 8.0 {
-                            let rect = Rect::from_points(&[Pos2::new(sx1,sy1), Pos2::new(sx2,sy2)]);
+                            let rect = Rect::from_points(&[Pos2::new(sx1, sy1), Pos2::new(sx2, sy2)]);
                             ui.put(rect, Button::new("")
                                 .corner_radius(CornerRadius::ZERO)
                                 .stroke(Stroke::new(2.0, Color32::DARK_GRAY))
@@ -404,14 +392,11 @@ use std::time::Duration;
         next_state
     }
 
-
     pub fn key_customization_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = KeysCustomization;
-        if(app.escape==true){
-
-            next_state=MainMenu;
-            app.escape=false;
-
+        if (app.escape == true) {
+            next_state = MainMenu;
+            app.escape = false;
         }
         egui::TopBottomPanel::top("top_panel")
             .exact_height(TOP_PANEL_HEIGHT)
@@ -452,7 +437,6 @@ use std::time::Duration;
                                 .map(|kc| format!("{:?}", kc))
                                 .unwrap_or_else(|| "-".to_string());
                             ui.heading(keycode);
-
                         });
                     }
                 }
@@ -524,19 +508,17 @@ use std::time::Duration;
         }
     }
 
-    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String), err: bool, thread_launched: bool) -> (bool, Option<String>, bool) {
+    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String), err: bool, thread_launched: bool) -> (bool, Option<String>, bool, State) {
         let mut inserted_addr = None;
-        let mut next_state=ConnectReceiver;
+        let mut next_state = ConnectReceiver;
 
         app.keys.update_keys_on_press(ctx, &app.hotkey_receiver);
         let mut abort = false;
         let mut enter_pressed = false;
 
-        if(app.escape){
-
-            next_state=MainMenu;
-            app.escape=false;
-
+        if (app.escape) {
+            next_state = MainMenu;
+            app.escape = false;
         }
         // Top panel with title and subtitle.
         egui::TopBottomPanel::top("title")
@@ -553,7 +535,7 @@ use std::time::Duration;
             .resizable(false)
             .show(ctx, |ui| {
                 ui.add_space(8.0);
-                if addr.0 != "" && addr.1 != "" && addr.2 != "" && addr.3 != "" && !thread_launched{
+                if addr.0 != "" && addr.1 != "" && addr.2 != "" && addr.3 != "" && !thread_launched {
                     ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
                     if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("ENTER")).clicked() {
                         addr.0 = remove_leading_zeros(&addr.0);
@@ -564,8 +546,7 @@ use std::time::Duration;
                         inserted_addr = Some(format!("{}.{}.{}.{}:{}", addr.0, addr.1, addr.2, addr.3, addr.4));
                         enter_pressed = true;
                     }
-                }
-                else {
+                } else {
                     ui.visuals_mut().widgets.active.bg_fill = Color32::LIGHT_GRAY;
                     ui.visuals_mut().widgets.active.weak_bg_fill = Color32::LIGHT_GRAY;
                     ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("ENTER"));
@@ -574,8 +555,8 @@ use std::time::Duration;
                 ui.add_space(8.0);
                 if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("MAIN MENU")).clicked() {
                     //abort = true;
-                    next_state=MainMenu;                }
-
+                    next_state = MainMenu;
+                }
             });
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.vertical(|ui| {
@@ -603,21 +584,20 @@ use std::time::Duration;
                 if err {
                     ui.add_space(8.0);
                     ui.heading(RichText::new("Can't connect: try again or change ip").color(Color32::RED));
-                }
-                else if thread_launched {
+                } else if thread_launched {
                     ui.add_space(8.0);
                     ui.heading(RichText::new("Trying to connect. Please wait...").color(Color32::YELLOW));
                 }
             });
         });
-        (enter_pressed, inserted_addr, abort,next_state)
+        (enter_pressed, inserted_addr, abort, next_state)
     }
 
-        pub fn set_socket_ui(ctx: &Context, ready: bool,app: &mut MyApp) -> State {
+    pub fn set_socket_ui(ctx: &Context, ready: bool, app: &mut MyApp) -> State {
         let mut next_state = SetUpSender;
-        if(app.escape==true){
-            next_state=MonitorSelection;
-            app.escape=false;
+        if (app.escape == true) {
+            next_state = MonitorSelection;
+            app.escape = false;
         }
         // Top panel with title and subtitle.
         egui::TopBottomPanel::top("title")
@@ -673,6 +653,5 @@ use std::time::Duration;
         });
         next_state
     }
-
-
 }
+

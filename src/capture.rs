@@ -1,11 +1,9 @@
 pub mod capture {
-    use std::io::Cursor;
-    use egui::{pos2, ColorImage};
-    use image::{imageops, DynamicImage, ExtendedColorType, GenericImageView, ImageFormat, RgbImage, Rgba};
-    use egui::ColorImage;
+    use image::ImageError;
+use egui::ColorImage;
     use image::codecs::jpeg::JpegEncoder;
     use image::ImageFormat::Jpeg;
-    use image::{ExtendedColorType, ImageError, RgbImage, Rgba};
+    use image::{imageops, ExtendedColorType, GenericImageView, RgbImage, Rgba};
     use std::io::Cursor;
     use xcap::image::RgbaImage;
     use xcap::Monitor;
@@ -102,7 +100,6 @@ pub mod capture {
         screenshots
     }
 
-    #[allow(dead_code)] //todo do we need this?
     pub fn resize_rgba_image(image: &ColorImage, quality: f32) -> RgbaImage {
         let old_w = image.size[0];
         let old_h = image.size[1];

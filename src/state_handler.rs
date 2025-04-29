@@ -1,12 +1,8 @@
 pub mod state{
-    use crate::capture::capture::{as_color_image, capture, compress_image, crop_image, screenshot_monitors};
-    use std::net::SocketAddr;
-    use std::str::FromStr;
     use crate::capture::capture::{as_color_image, capture, compress_image, safe_crop_image, screenshot_monitors};
     use crate::network::network::*;
     use crate::state_handler::state::State::*;
     use crate::ui::ui::{connection_closed_ui, key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, set_socket_ui, write_ip_ui};
-    use crate::ui::ui::{ key_customization_ui, main_menu_ui, monitor_selection_ui, portion_selection_ui, receiver_ui, sender_ui, set_socket_ui, write_ip_ui};
     use crate::{MyApp, FRAMERATE};
     use eframe::epaint::textures::TextureOptions;
     use eframe::epaint::ColorImage;
@@ -177,38 +173,37 @@ pub mod state{
                         if self.accept_connection_handler.as_ref().unwrap().is_finished() {
                             let handle = self.accept_connection_handler.take().unwrap();
                             if let Ok(((socket, addr), listener)) = self.runtime.block_on(async {
-                                    handle.await.unwrap()
-                                }) {
+                                handle.await.unwrap()
+                            }) {
                                 println!("Accepted connection from {}", addr);
                                 let sender_clone = self.sender.clone().unwrap();
                                 let mut lock = self.runtime.block_on(async { sender_clone.lock().await });
                                 lock.add_receiver(socket);
                                 self.listener = Some(listener);
                             }
-
                         }
                     }
                     if !app.keys.key_pressed("PAUSE") {
-                   //capture, display and send screen image
-                   if let Ok(mut img) = capture(&app.monitor) {
-                       //crop image if necessary to previously selected area
+                        //capture, display and send screen image
+                        if let Ok(mut img) = capture(&app.monitor) {
+                            //crop image if necessary to previously selected area
 
-                       if let Some(rect) = app.crop {
-                           let x = rect.min.x.round().clamp(0.0, img.width() as f32) as u32;
-                           let y = rect.min.y.round().clamp(0.0, img.height() as f32) as u32;
-                           let mut w = rect.width().round().max(1.0) as u32;
-                           let mut h = rect.height().round().max(1.0) as u32;
+                            if let Some(rect) = app.crop {
+                                let x = rect.min.x.round().clamp(0.0, img.width() as f32) as u32;
+                                let y = rect.min.y.round().clamp(0.0, img.height() as f32) as u32;
+                                let mut w = rect.width().round().max(1.0) as u32;
+                                let mut h = rect.height().round().max(1.0) as u32;
 
-                           // clamp finali
-                           if x + w > img.width() {
-                               w = img.width().saturating_sub(x);
-                           }
-                           if y + h > img.height() {
-                               h = img.height().saturating_sub(y);
-                           }
-                           img = safe_crop_image(&img, x, y, w, h);
-                       }
-}
+                                // clamp finali
+                                if x + w > img.width() {
+                                    w = img.width().saturating_sub(x);
+                                }
+                                if y + h > img.height() {
+                                    h = img.height().saturating_sub(y);
+                                }
+                                img = safe_crop_image(&img, x, y, w, h);
+                            }
+
                             // Spawn an asynchronous task to compress and send the image to the peer.
                             let sender_arc = self.sender.clone().unwrap();
                             let image_clone = img.clone();
@@ -217,8 +212,7 @@ pub mod state{
                             self.runtime.spawn(async move {
                                 if hide {
                                     sender_arc.lock().await.send_code(HIDE_CODE).await;
-                                }
-                                else {
+                                } else {
                                     //image compression
                                     let mut compressed_image = compress_image(&image_clone, quality);
                                     let compressed_size = compressed_image.len() as u64;
@@ -232,187 +226,190 @@ pub mod state{
                                 }
                             });
 
-                       //set image as texture after conversion in the appropriate format(ColorImage)
-                       app.texture = Some(ctx.load_texture("image_texture", as_color_image(img), Default::default()));
-                       //reset timer that control framerate
-                       app.timer = Instant::now();
-                   }
-                    // 5) Se siamo in modalità resize, disegniamo l’overlay
-                    if app.resize {
-                        portion_selection_ui(ctx, app);  // non cambia stato
-                        self.state=Sending;
-                    }else{
-                        self.state = sender_ui(ctx, app, &mut self.quality);}
+                            //set image as texture after conversion in the appropriate format(ColorImage)
+                            app.texture = Some(ctx.load_texture("image_texture", as_color_image(img), Default::default()));
+                            //reset timer that control framerate
+                            app.timer = Instant::now();
+                        }
+                        // 5) Se siamo in modalità resize, disegniamo l’overlay
+                        if app.resize {
+                            portion_selection_ui(ctx, app);  // non cambia stato
+                            self.state = Sending;
+                        } else {
+                            self.state = sender_ui(ctx, app, &mut self.quality);
+                        }
+                    }
                 }
 
                 ConnectReceiver => {
-                    let (ip_ready, server_address, abort_to_main_menu) =
-                        write_ip_ui(ctx, app, &mut self.tmp_addr, self.error_wrong_ip, self.receiver_setup_handle.is_some());
-                    if ip_ready && self.receiver_setup_handle.is_none() {
-                        if server_address.is_some() {
-                            //async thread that handle receiver connection to sender
-                            self.receiver_setup_handle = Some(self.runtime.spawn( async move {
-                                match SocketAddr::from_str(server_address.unwrap().as_str()) {
-                                    Ok(socket) => {
-                                        match Receiver::new(socket).await {
-                                            Ok(recv) => { Some(recv) },
-                                            Err(_) => { None }
+                        let (ip_ready, server_address, abort_to_main_menu, state) =
+                            write_ip_ui(ctx, app, &mut self.tmp_addr, self.error_wrong_ip, self.receiver_setup_handle.is_some());
+                        self.state = state;
+                        if ip_ready && self.receiver_setup_handle.is_none() {
+                            if server_address.is_some() {
+                                //async thread that handle receiver connection to sender
+                                self.receiver_setup_handle = Some(self.runtime.spawn( async move {
+                                    match SocketAddr::from_str(server_address.unwrap().as_str()) {
+                                        Ok(socket) => {
+                                            match Receiver::new(socket).await {
+                                                Ok(recv) => { Some(recv) },
+                                                Err(_) => { None }
+                                            }
+                                        }
+                                        Err(_) => {
+                                            None
                                         }
                                     }
-                                    Err(_) => {
-                                        None
-                                    }
+                                }));
+                            }
+                        }
+                        if self.receiver_setup_handle.is_some() && self.receiver_setup_handle.as_ref().unwrap().is_finished() {
+                            let handle = self.receiver_setup_handle.take().unwrap();
+                            let result = self.runtime.block_on(async { handle.await.expect("Error establishing connection") });
+                            match result {
+                                Some(receiver) => {
+                                    self.receiver = Some(Arc::new(Mutex::new(receiver)));
+                                    self.state = Receiving;
+                                    println!("receiver setup finished")
                                 }
+                                None => {
+                                    self.error_wrong_ip = true;
+                                    self.receiver_setup_handle = None;
+                                }
+                            }
+                        }
+
+                        if abort_to_main_menu {
+                            self.state = MainMenu;
+                        }
+                    }
+
+                    Receiving => {
+
+                        let mut  img : Option<RgbImage> = None;
+                        //get image from remote server
+                        //handle is none -> we start async fun to receive image
+                        if self.get_image_handle.is_none() {
+                            // Spawn an asynchronous task to get the image from the peer.
+                            let receiver_arc = self.receiver.clone().unwrap();
+                            self.get_image_handle = Some(self.runtime.spawn(async move {
+                                receiver_arc.lock().await.get_image().await
                             }));
-                        }
-                    }
-                    if self.receiver_setup_handle.is_some() && self.receiver_setup_handle.as_ref().unwrap().is_finished() {
-                        let handle = self.receiver_setup_handle.take().unwrap();
-                        let result = self.runtime.block_on(async { handle.await.expect("Error establishing connection") });
-                        match result {
-                            Some(receiver) => {
-                                self.receiver = Some(Arc::new(Mutex::new(receiver)));
-                                self.state = Receiving;
-                                println!("receiver setup finished")
-                            }
-                            None => {
-                                self.error_wrong_ip = true;
-                                self.receiver_setup_handle = None;
-                            }
-                        }
-                    }
-
-                    if abort_to_main_menu {
-                        self.state = MainMenu;
-                    }
-                }
-
-                Receiving => {
-
-                    let mut  img : Option<RgbImage> = None;
-                    //get image from remote server
-                    //handle is none -> we start async fun to receive image
-                    if self.get_image_handle.is_none() {
-                        // Spawn an asynchronous task to get the image from the peer.
-                        let receiver_arc = self.receiver.clone().unwrap();
-                        self.get_image_handle = Some(self.runtime.spawn(async move {
-                            receiver_arc.lock().await.get_image().await
-                        }));
-                    } else {
-                        //here handle is some and if the async fun finished we can retrieve the image
-                        //we first need to detach the handle from the StateHandler
-                        let handle = self.get_image_handle.take().unwrap();
-                        if handle.is_finished() {
-                            if let Ok(result) = self.runtime.block_on(async move { handle.await }) {
-                                img =  match result {
-                                    Ok(img) => {Some(img)}
-                                    Err(e) => {
-                                        let mut img = None;
-                                        if e == CLOSE_CONNECTION_CODE {
-                                            //Show stream end message and a button to main menu
-                                            self.state = ConnectionClosed;
-                                            return;
+                        } else {
+                            //here handle is some and if the async fun finished we can retrieve the image
+                            //we first need to detach the handle from the StateHandler
+                            let handle = self.get_image_handle.take().unwrap();
+                            if handle.is_finished() {
+                                if let Ok(result) = self.runtime.block_on(async move { handle.await }) {
+                                    img =  match result {
+                                        Ok(img) => {Some(img)}
+                                        Err(e) => {
+                                            let mut img = None;
+                                            if e == CLOSE_CONNECTION_CODE {
+                                                //Show stream end message and a button to main menu
+                                                self.state = ConnectionClosed;
+                                                return;
+                                            }
+                                            else if e == HIDE_CODE {
+                                                //generate white image
+                                                img = Some(
+                                                    RgbImage::from_pixel(
+                                                        self.previous_image_size.0, self.previous_image_size.1, *Pixel::from_slice(&[255, 255, 255])));
+                                            }
+                                            img
                                         }
-                                        else if e == HIDE_CODE {
-                                            //generate white image
-                                            img = Some(
-                                                RgbImage::from_pixel(
-                                                    self.previous_image_size.0, self.previous_image_size.1, *Pixel::from_slice(&[255, 255, 255])));
-                                        }
-                                        img
                                     }
                                 }
+                            } else {
+                                //image is not yet ready so we put the handle back in the data struct
+                                self.get_image_handle = Some(handle);
                             }
-                        } else {
-                            //image is not yet ready so we put the handle back in the data struct
-                            self.get_image_handle = Some(handle);
                         }
-                    }
 
-                    //display image one screen
-                    if !app.keys.key_pressed("PAUSE") {
-                        if let Some(img) = img {
-                            self.previous_image_size = (img.width(), img.height());
-                            //set image as texture after conversion in the appropriate format(ColorImage)
-                            app.texture = Some(ctx.load_texture("image_texture", as_color_image(img.clone()), TextureOptions::LINEAR));
+                        //display image one screen
+                        if !app.keys.key_pressed("PAUSE") {
+                            if let Some(img) = img {
+                                self.previous_image_size = (img.width(), img.height());
+                                //set image as texture after conversion in the appropriate format(ColorImage)
+                                app.texture = Some(ctx.load_texture("image_texture", as_color_image(img.clone()), TextureOptions::LINEAR));
+                            }
                         }
+
+                        self.state = receiver_ui(ctx, app, &mut self.fullscreen);
                     }
 
-                    self.state = receiver_ui(ctx, app, &mut self.fullscreen);
-                }
+                    MonitorSelection => {
+                        self.monitor_count += 1;
 
-                MonitorSelection => {
-                    self.monitor_count += 1;
+                        //make screenshot of each monitor every second to show a preview
+                        if self.monitor_count % FRAMERATE == 0 {
+                            app.monitor_preview = screenshot_monitors();
+                            self.monitor_count = 0;
+                        }
 
-                    //make screenshot of each monitor every second to show a preview
-                    if self.monitor_count % FRAMERATE == 0 {
-                        app.monitor_preview = screenshot_monitors();
-                        self.monitor_count = 0;
+                        self.state = monitor_selection_ui(ctx, app, app.monitor_preview.clone());
                     }
 
-                    self.state = monitor_selection_ui(ctx, app, app.monitor_preview.clone());
+                    PortionSelection => {
+                        // Show the portion selection UI overlay
+                        portion_selection_ui(ctx, app);
+
+                    }
+
+                    KeysCustomization => {
+                        self.state = key_customization_ui(ctx, app);
+                    }
+
+                    ConnectionClosed => {
+                        self.state = connection_closed_ui(ctx);
+                    }
                 }
 
-               PortionSelection => {
-                    // Show the portion selection UI overlay
-                    portion_selection_ui(ctx, app);
-
+                if app.keys.key_pressed("TERMINATE") && self.state != MainMenu {
+                    self.state = MainMenu;
                 }
 
-                KeysCustomization => {
-                    self.state = key_customization_ui(ctx, app);
-                }
-
-                ConnectionClosed => {
-                    self.state = connection_closed_ui(ctx);
+                if self.state != self.previous_state {
+                    self.on_state_change(app, ctx);
                 }
             }
 
-            if app.keys.key_pressed("TERMINATE") && self.state != MainMenu {
-                self.state = MainMenu;
-            }
+            fn on_state_change(&mut self, app: &mut MyApp, ctx: &egui::Context) {
+                self.reset = false;
+                self.monitor_count = 0;
+                app.keys.key_reset_all();
+                self.receiver_setup_finished = false;
+                self.fullscreen = false;
+                ctx.send_viewport_cmd(Fullscreen(self.fullscreen));
 
-            if self.state != self.previous_state {
-                self.on_state_change(app, ctx);
+                if self.state== MainMenu {
+                    //to close thread that accept new listeners
+                    self.cancel_accept_connection.swap(true, Ordering::Relaxed);
+                    self.sender = None;
+                    self.receiver = None;
+                    //wait for the end of the thread (they sleep for max 1 sec)
+                    thread::sleep(Duration::from_secs(1));
+                }
             }
         }
 
-        fn on_state_change(&mut self, app: &mut MyApp, ctx: &egui::Context) {
-            self.reset = false;
-            self.monitor_count = 0;
-            app.keys.key_reset_all();
-            self.receiver_setup_finished = false;
-            self.fullscreen = false;
-            ctx.send_viewport_cmd(Fullscreen(self.fullscreen));
 
-            if self.state== MainMenu {
+
+        impl Drop for StateHandler {
+            fn drop(&mut self) {
                 //to close thread that accept new listeners
                 self.cancel_accept_connection.swap(true, Ordering::Relaxed);
-                self.sender = None;
-                self.receiver = None;
-                //wait for the end of the thread (they sleep for max 1 sec)
-                thread::sleep(Duration::from_secs(1));
+
+                //notify receivers that stream was dropped
+                if self.sender.is_some() {
+                    println!("SERVER: dropping sender");
+                    let sender = self.sender.clone().unwrap();
+                    self.runtime.block_on(async {
+                        sender.lock().await.send_code(CLOSE_CONNECTION_CODE).await;
+                    })
+                }
             }
         }
+
+
     }
-
-
-
-    impl Drop for StateHandler {
-        fn drop(&mut self) {
-            //to close thread that accept new listeners
-            self.cancel_accept_connection.swap(true, Ordering::Relaxed);
-
-            //notify receivers that stream was dropped
-            if self.sender.is_some() {
-                println!("SERVER: dropping sender");
-                let sender = self.sender.clone().unwrap();
-                self.runtime.block_on(async {
-                    sender.lock().await.send_code(CLOSE_CONNECTION_CODE).await;
-                })
-            }
-        }
-    }
-
-
-}
