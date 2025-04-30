@@ -11,7 +11,7 @@ use crate::capture::capture::{primary_monitor};
 use eframe::egui::{self, ColorImage, TextureHandle};
 use eframe::emath::Pos2;
 use eframe::{App, Frame, HardwareAcceleration};
-use egui::Vec2;
+use egui::{Vec2, ViewportCommand};
 use egui::{Key, Rect, ViewportBuilder, Visuals};
 use std::time::{Duration, Instant};
 use crossbeam_channel::{bounded, Receiver, Sender};
@@ -199,13 +199,13 @@ impl App for MyApp {
 
                 }
             }}
-        println!("stato: {:?}",self.state_handler.state);
 
         if(self.escape==true && self.state_handler.state==MainMenu){
 
             std::process::exit(0);
         }
 
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
         //set theme for the window
         ctx.set_visuals(Visuals::dark());
         //run current state routine
@@ -221,7 +221,6 @@ impl App for MyApp {
         let t = self.timer.elapsed();
         ctx.request_repaint_after(WAIT_FRAME.saturating_sub(t));
     }
-
 }
     /// Avvia un thread di polling per rilevare gli hotkey tramite device_query.
     /// Viene controllato lo stato dei tasti e inviato un evento solo quando il tasto passa da non premuto a premuto.
@@ -237,9 +236,14 @@ impl App for MyApp {
                 let pressed = device_state.get_keys();
                 let km = key_map.lock().unwrap();
 
+                let ctrl_pressed = pressed.contains(&Keycode::LControl) || pressed.contains(&Keycode::RControl);
+                let alt_pressed = pressed.contains(&Keycode::LAlt) || pressed.contains(&Keycode::RAlt);
+
                 for (&kc, hk) in km.iter() {
-                    let now = pressed.contains(&kc);
+                    let key_pressed = pressed.contains(&kc);
+                    let now = key_pressed && ctrl_pressed && alt_pressed;
                     let prev = *was_down.get(&kc).unwrap_or(&false);
+
                     if now && !prev {
                         let _ = hotkey_sender.send(hk.clone());
                     }

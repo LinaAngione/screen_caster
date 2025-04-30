@@ -6,6 +6,8 @@ pub mod key {
     use egui::{Context, Key};
     use crate::{GlobalHotkey, MyApp};
 
+    const CTRL_KEY: Keycode = Keycode::LControl;
+    const ALT_KEY: Keycode = Keycode::LAlt;
     pub struct AppKey {
         key: GlobalHotkey,
         name: String,
@@ -52,11 +54,12 @@ pub mod key {
 
         pub fn new() -> Self {
             let mut key_map = HashMap::new();
-            key_map.insert(Keycode::P, GlobalHotkey::Pause);
+            key_map.insert(Keycode::Space, GlobalHotkey::Pause);
             key_map.insert(Keycode::W, GlobalHotkey::WhiteMonitor);
             key_map.insert(Keycode::Escape, GlobalHotkey::Escape);
             key_map.insert(Keycode::F, GlobalHotkey::Fullscreen);
             key_map.insert(Keycode::R, GlobalHotkey::Resize);
+
 
             KeyHandler {
                 vec: Vec::new(),

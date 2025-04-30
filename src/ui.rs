@@ -9,6 +9,7 @@ pub mod ui {
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
     use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
+    use egui::ViewportCommand::Fullscreen;
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 115.0;
@@ -114,7 +115,7 @@ pub mod ui {
                         ui.add_space(8.0);
                         ui.visuals_mut().widgets.active.weak_bg_fill = Color32::GREEN;
 
-                        if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("FULL SIZE")).clicked() {
+                        if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("FULL SCREEN")).clicked() {
                             app.crop = None;
                             app.fullscreen = true;
                             app.resize = false;
@@ -168,8 +169,7 @@ pub mod ui {
 
         //toggle fullscreen
         if app.fullscreen {
-            /**fullscreen = !fullscreen.clone();
-                                                                                                            ctx.send_viewport_cmd(Fullscreen(*fullscreen));*/
+            /**fullscreen = !fullscreen.clone();*/
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.centered_and_justified(|ui| {
                     if let Some(texture) = &app.texture {
@@ -273,10 +273,10 @@ pub mod ui {
                 ui.horizontal(|ui| {
                     ui.add_space(1.0);
                     if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("BACK")).clicked() {
-                        //  next_state = Sending;
+                        next_state = Sending;
                         app.resize = false;
+                        app.crop = None;
                         app.escape = false;
-                        app.fullscreen = false;
                     };
                     ui.add_space(2.0);
                     ui.heading("RESIZE AREA SHOWN");
