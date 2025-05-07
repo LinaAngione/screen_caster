@@ -8,7 +8,7 @@ pub mod ui {
     use device_query::{DeviceQuery, DeviceState};
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
-    use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
+    use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke, Vec2};
     use egui::ViewportCommand::Fullscreen;
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
@@ -56,6 +56,7 @@ pub mod ui {
     pub fn sender_ui(ctx: &Context, app: &mut MyApp, quality: &mut Quality) -> State {
         let mut next_state = Sending;
 
+
         if app.escape == true {
             app.escape = false;
             app.fullscreen = false;
@@ -63,23 +64,7 @@ pub mod ui {
             return MonitorSelection;
         }
 
-        if app.fullscreen {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.centered_and_justified(|ui| {
-                    if let Some(texture) = &app.texture {
-                        let size = texture.size_vec2();
-                        //let scale = Vec2::new(ctx.screen_rect().width() / size.x, ctx.screen_rect().height() / size.y);
-                        ui.image(texture);
-                    }
-                });
-            });
-            if app.escape == true {
-                next_state = Sending;
-                app.fullscreen = false;
-                app.escape = false;
-            }
-        }
-        else if app.crop.is_some() { //siamo in resize
+        if app.crop.is_some() { //siamo in resize
             egui::TopBottomPanel::top("clear_crop_panel")
                 .resizable(false)
                 .exact_height(40.0)
@@ -89,7 +74,7 @@ pub mod ui {
                             println!("Rimozione crop manuale");
                             app.crop = None;
                             app.resize = false;
-                            app.fullscreen = false;
+                            //app.fullscreen = false;
                             app.escape = false;
                             next_state = Sending;
                         }
@@ -129,7 +114,7 @@ pub mod ui {
                         if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("RESIZE")).clicked() {
                             app.drag = MouseDragHandler::default();
                             app.resize = true;
-                            app.fullscreen = false;
+                            //app.fullscreen = false;
                             app.escape = false;
                             //next_state = PortionSelection;
                         }
@@ -153,35 +138,24 @@ pub mod ui {
                     }
                 });
 
-
         }
-        video_ui(ctx, app);
 
+        video_ui(ctx, app);
 
         next_state
     }
 
-    pub fn receiver_ui(ctx: &Context, app: &mut MyApp, fullscreen: &mut bool) -> State {
+    pub fn receiver_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = Receiving;
 
         //handle hotkeys
         // app.keys.update_keys_on_press(ctx);
 
         //toggle fullscreen
-        if app.fullscreen {
-            /**fullscreen = !fullscreen.clone();*/
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.centered_and_justified(|ui| {
-                    if let Some(texture) = &app.texture {
-                        let size = texture.size_vec2();
-                        ui.image(texture);
-                    }
-                });
-            });
-        } else if (app.escape) {
+        if (app.escape) {
             next_state = ConnectReceiver;
             app.escape = false;
-        } else if !*fullscreen {
+        } else if !app.fullscreen {
             egui::TopBottomPanel::top("title")
                 .exact_height(TOP_PANEL_HEIGHT)
                 .resizable(false)
@@ -480,12 +454,16 @@ pub mod ui {
                     }
                     let tex_size = texture.size();
                     let tex_size_f32 = (tex_size[0] as f32, tex_size[1] as f32);
+
                     let available = ui.available_size();
+
                     let scale_x = available[0] / tex_size_f32.0;
                     let scale_y = available[1] / tex_size_f32.1;
                     let scale = scale_x.min(scale_y);
+
                     let scaled_size = (tex_size_f32.0 * scale, tex_size_f32.1 * scale);
-                    ui.add_sized(scaled_size, Image::from_texture(
+
+                   ui.add_sized(scaled_size, Image::from_texture(
                         SizedTexture::new(texture.id(), scaled_size)));
                 }
             });

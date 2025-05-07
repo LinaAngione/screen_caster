@@ -21,7 +21,7 @@ use std::sync::Mutex;
 use xcap::Monitor;
 
 use crate::key_handler::key::KeyHandler;
-use crate::state_handler::state::State::MainMenu;
+use crate::state_handler::state::State::{MainMenu, Sending};
 use crate::state_handler::state::StateHandler;
 
 const FRAMERATE: usize = 30;
@@ -205,7 +205,15 @@ impl App for MyApp {
             std::process::exit(0);
         }
 
-        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+        if(self.state_handler.state!=Sending){
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+        }
+        else if(self.fullscreen==true){
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            self.fullscreen=false;
+        }
+
+
         //set theme for the window
         ctx.set_visuals(Visuals::dark());
         //run current state routine

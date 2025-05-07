@@ -56,7 +56,7 @@ pub mod key {
             let mut key_map = HashMap::new();
             key_map.insert(Keycode::Space, GlobalHotkey::Pause);
             key_map.insert(Keycode::W, GlobalHotkey::WhiteMonitor);
-            key_map.insert(Keycode::Escape, GlobalHotkey::Escape);
+            key_map.insert(Keycode::E, GlobalHotkey::Escape);
             key_map.insert(Keycode::F, GlobalHotkey::Fullscreen);
             key_map.insert(Keycode::R, GlobalHotkey::Resize);
 

@@ -335,7 +335,7 @@ pub mod state{
                             }
                         }
 
-                        self.state = receiver_ui(ctx, app, &mut self.fullscreen);
+                        self.state = receiver_ui(ctx, app);
                     }
 
                     MonitorSelection => {
@@ -379,8 +379,6 @@ pub mod state{
                 self.monitor_count = 0;
                 app.keys.key_reset_all();
                 self.receiver_setup_finished = false;
-                self.fullscreen = false;
-                ctx.send_viewport_cmd(Fullscreen(self.fullscreen));
 
                 if self.state== MainMenu {
                     //to close thread that accept new listeners
