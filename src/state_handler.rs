@@ -170,10 +170,9 @@ pub mod state{
                     if self.accept_connection_handler.is_some() {
                         if self.accept_connection_handler.as_ref().unwrap().is_finished() {
                             let handle = self.accept_connection_handler.take().unwrap();
-                            if let Ok(((socket, addr), listener)) = self.runtime.block_on(async {
+                            if let Ok(((socket, _addr), listener)) = self.runtime.block_on(async {
                                 handle.await.unwrap()
                             }) {
-                                println!("Accepted connection from {}", addr);
                                 let sender_clone = self.sender.clone().unwrap();
                                 let mut lock = self.runtime.block_on(async { sender_clone.lock().await });
                                 lock.add_receiver(socket);
@@ -192,7 +191,6 @@ pub mod state{
                                 let mut w = rect.width().round().max(1.0) as u32;
                                 let mut h = rect.height().round().max(1.0) as u32;
 
-                                // clamp finali
                                 if x + w > img.width() {
                                     w = img.width().saturating_sub(x);
                                 }
@@ -230,9 +228,9 @@ pub mod state{
                             app.timer = Instant::now();
                         }
                     }
-                    // 5) Se siamo in modalità resize, disegniamo l’overlay
+                    //drawing overlay if in resize
                     if app.resize {
-                        portion_selection_ui(ctx, app);  // non cambia stato
+                        portion_selection_ui(ctx, app);
                         self.state = Sending;
                     } else {
                         self.state = sender_ui(ctx, app, &mut self.quality);
@@ -268,7 +266,6 @@ pub mod state{
                                 Some(receiver) => {
                                     self.receiver = Some(Arc::new(Mutex::new(receiver)));
                                     self.state = Receiving;
-                                    println!("receiver setup finished")
                                 }
                                 None => {
                                     self.error_wrong_ip = true;
@@ -392,7 +389,6 @@ pub mod state{
 
                 //notify receivers that stream was dropped
                 if self.sender.is_some() {
-                    println!("SERVER: dropping sender");
                     let sender = self.sender.clone().unwrap();
                     self.runtime.block_on(async {
                         sender.lock().await.send_code(CLOSE_CONNECTION_CODE).await;

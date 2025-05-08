@@ -53,9 +53,7 @@ pub mod key {
             }
         }
         pub fn rebind(&mut self, hotkey: GlobalHotkey, new_code: Keycode) {
-            // Rimuovo vecchie assegnazioni di `hotkey`
             self.key_map.retain(|_, v| *v != hotkey);
-            // Inserisco la nuova
             self.key_map.insert(new_code, hotkey);
         }
 
@@ -87,19 +85,14 @@ pub mod key {
         }
 
         pub fn update_keys_on_press(&mut self, ctx: &Context, hotkey_receiver: &Receiver<GlobalHotkey>) {
-            // Leggi l'hotkey eventualmente ricevuto dal canale
             if let Ok(received_hotkey) = hotkey_receiver.try_recv() {
-                // Itera sui tuoi AppKey
                 for k in &mut self.vec {
                     if k.key == received_hotkey {
                         k.pressed = !k.pressed;
-                        println!("Tasto {:?} premuto. Stato togglato a {}", k.key, k.pressed);
                     }
                 }
             }
-
             ctx.input(|_i| {
-                // Altre logiche qui, se necessarie
             });
         }
 

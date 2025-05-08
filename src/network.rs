@@ -62,7 +62,6 @@ pub mod network {
         //! create the sender with a listener on the local ip addr
         pub async fn new() -> (Sender, TcpListener) {
             let local_ip = local_ip().expect("No local IP found").to_string();
-            println!("SERVER: listening on {}", local_ip);
             let listener = TcpListener::bind(local_ip+":8080").await.unwrap();
             (
                 Sender { receivers_list: Vec::new() },
@@ -86,8 +85,6 @@ pub mod network {
                             || e.kind() == ErrorKind::ConnectionRefused {
                             // Record the index to remove later.
                             indices_to_remove.push(i);
-                        } else {
-                            println!("ERROR: {:?}", e);
                         }
                     }
                 }
@@ -115,8 +112,6 @@ pub mod network {
                             || e.kind() == ErrorKind::ConnectionRefused {
                             // Record the index to remove later.
                             indices_to_remove.push(i);
-                        } else {
-                            println!("ERROR: {:?}", e);
                         }
                     }
                 }
@@ -131,9 +126,6 @@ pub mod network {
         pub fn add_receiver(&mut self, receiver: TcpStream) {
             if self.receivers_list.len() < MAX_CLIENTS {
                 self.receivers_list.push(receiver);
-            }
-            else {
-                println!("max number of receivers reached");
             }
         }
 
@@ -159,7 +151,6 @@ pub mod network {
 
         pub async fn new(address: SocketAddr) -> Result<Receiver, io::Error> {
             let socket = TcpStream::connect(address).await?;
-            println!("RECEIVER: connected to {}", socket.peer_addr()?);
             Ok(
                 Receiver {
                     socket,
@@ -196,8 +187,7 @@ pub mod network {
 
             match decompress_image(&image_vec) {
                 Ok(image) => Ok(image),
-                Err(e) => {
-                    println!("Error during decompression: {:?}", e);
+                Err(_e) => {
                     Err(0)
                 }
             }

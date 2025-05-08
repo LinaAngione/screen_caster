@@ -117,8 +117,8 @@ struct MyApp {
     shared_map: Arc<Mutex<HashMap<Keycode, GlobalHotkey>>>,
     changing_keys: Option<(String, GlobalHotkey)>,
     state_handler: StateHandler,
-    hotkey_receiver: Receiver<GlobalHotkey>, // Ricevitore degli eventi hotkey
-    show_white_screen: bool,                 // Per attivare lo schermo bianco
+    hotkey_receiver: Receiver<GlobalHotkey>, //Hotkey events receiver
+    show_white_screen: bool,                 //Blank flag
     fullscreen: bool,
     paused: bool,
     escape:bool,
@@ -135,10 +135,9 @@ impl MyApp {
         keys.add_key(GlobalHotkey::Fullscreen, "Fullscreen".into(), false);
         keys.add_key(GlobalHotkey::Resize,     "Resize".into(),     false);
 
-        // 2) Prepara mappa condivisa
         let shared_map = Arc::new(Mutex::new(keys.key_map.clone()));
 
-        // 3) Avvia thread di polling
+        //Polling thread
         let (hotkey_sender, hotkey_receiver) = bounded(10);
         start_device_query_thread(hotkey_sender, shared_map.clone());
 
@@ -169,31 +168,25 @@ impl MyApp {
 impl App for MyApp {
     //application main loop
     fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
-        // Gestione degli eventi hotkey ricevuti
+        //Hotkey handling
         while let Ok(hotkey) = self.hotkey_receiver.try_recv() {
 
             match hotkey {
                 GlobalHotkey::Pause => {
                     self.paused = !self.paused;
-                    println!("Hotkey PAUSE attivato!");
                 }
                 GlobalHotkey::WhiteMonitor => {
-                    self.show_white_screen = !self.show_white_screen; // Toggle dello schermo bianco
-                    println!("Hotkey WHITE MONITOR toggled: {}", self.show_white_screen);
+                    self.show_white_screen = !self.show_white_screen; //Toggle white screen
                 }
                 GlobalHotkey::Escape => {
-                    self.escape = !self.escape; // Toggle dello schermo bianco
-                    println!("Hotkey Escape {}!",self.escape);
+                    self.escape = !self.escape;
                 }
                 GlobalHotkey::Resize => {
                     self.resize=!self.resize;
-                    println!("Hotkey Fullscreen attivato!");
                 }
                 GlobalHotkey::Fullscreen => {
                     self.crop = None;
                     self.fullscreen = !self.fullscreen;
-                    println!("Hotkey Fullscreen {}", self.fullscreen);
-
                 }
             }}
 
@@ -219,7 +212,6 @@ impl App for MyApp {
         self.state_handler = state_handler;
 
         self.escape = false;
-       // self.resize = false; non monouso
 
         //call update every WAIT_FRAME s
         if self.state_handler.state == Sending {
@@ -228,8 +220,7 @@ impl App for MyApp {
         }
     }
 }
-    /// Avvia un thread di polling per rilevare gli hotkey tramite device_query.
-    /// Viene controllato lo stato dei tasti e inviato un evento solo quando il tasto passa da non premuto a premuto.
+    /// Start a polling thread to detect hotkeys by device query
     fn start_device_query_thread(
         hotkey_sender: Sender<GlobalHotkey>,
         key_map: Arc<Mutex<HashMap<Keycode, GlobalHotkey>>>,

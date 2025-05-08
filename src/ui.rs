@@ -19,7 +19,7 @@ pub mod ui {
         let mut next_state = MainMenu;
 
         if app.escape == true {
-            //esci dall'appl
+            //exit app
             app.escape = false;
         }
 
@@ -62,14 +62,13 @@ pub mod ui {
             return MonitorSelection;
         }
 
-        if app.crop.is_some() { //siamo in resize
+        if app.crop.is_some() {
             egui::TopBottomPanel::top("clear_crop_panel")
                 .resizable(false)
                 .exact_height(40.0)
                 .show(ctx, |ui| {
                     ui.horizontal_centered(|ui| {
                         if ui.button("BACK").clicked() {
-                            println!("Rimozione crop manuale");
                             app.crop = None;
                             app.resize = false;
                             //app.fullscreen = false;
@@ -103,7 +102,6 @@ pub mod ui {
                             app.fullscreen = true;
                             app.resize = false;
                             app.escape = false;
-                            println!("app.fullscreen è: {}", app.fullscreen)
                         }
                     }
                     else {
@@ -280,7 +278,7 @@ pub mod ui {
                                 app.drag.pressed = true;
                                 app.drag.start_pos = pos;
                             } else {
-                                // Non iniziare il drag se non abbiamo un punto valido
+                                // drag does not start without a valid starting point
                                 app.drag.pressed = false;
                                 return;
                             }
@@ -296,14 +294,12 @@ pub mod ui {
                                     sy2 = f.y;
                                 }
                             }
-                            if i.pointer.button_released(egui::PointerButton::Primary) {
-                                println!("Rilevato rilascio del mouse!");
+                            if i.pointer.button_released(PointerButton::Primary) {
 
                                 app.drag.end_pos = i.pointer.latest_pos().unwrap_or(app.drag.start_pos);
 
-                                // Funzione di conversione
+                                //Conversion function
                                 let to_img = |p: Pos2| {
-                                    // sottraiamo l’offset e dividiamo per scale
                                     let delta = p - offset;
                                     Pos2::new((delta.x / scale).clamp(0.0, tex_size.x),
                                               (delta.y / scale).clamp(0.0, tex_size.y))
@@ -312,27 +308,21 @@ pub mod ui {
                                 let p1 = to_img(app.drag.start_pos);
                                 let p2 = to_img(app.drag.end_pos);
 
-                                // Retta in alto-sinistra e basso-dx
+                                //top-left bottom-right line
                                 let x1 = p1.x.min(p2.x);
                                 let y1 = p1.y.min(p2.y);
                                 let x2 = p1.x.max(p2.x);
                                 let y2 = p1.y.max(p2.y);
 
-                                // Applichiamo una dimensione minima di 5px
+                                //5px min dimension
                                 if x2 - x1 > 5.0 && y2 - y1 > 5.0 {
                                     app.crop = Some(Rect::from_min_max(
                                         Pos2::new(x1, y1),
                                         Pos2::new(x2, y2),
                                     ));
-                                    println!(" crop impostato su {:?}", app.crop);
-                                } else {
-                                    println!(" crop troppo piccolo: w={} h={}", x2 - x1, y2 - y1);
                                 }
 
-                                println!("Crop: {:?}", app.crop);
-                                println!("Invio porzione: x={}, y={}", x1, y1);
                                 app.drag.pressed = false;
-                                // app.resize=false;
 
                             }
                         }
@@ -417,24 +407,22 @@ pub mod ui {
                     ui.centered_and_justified(|ui| {
                         ui.heading("Press any key...");
                     });
-                    // Provo a leggere il primo Keycode premuto
+                    //Read first key pressed
                     let device = DeviceState::new();
                     let keys = device.get_keys();
                     if !keys.is_empty() {
-                        // Prendo il primo tasto che trovo
+                        //Take the first key found
                         let new_code = keys[0].clone();
 
-                        // Faccio il rebind nella key handler
+                        //Rebind
                         app.keys.rebind(hotkey.clone(), new_code.clone());
 
-                        // 3.3) Aggiorna anche la shared_map per il thread
+                        //Update shared map for the thread
                         {
                             let mut km = app.shared_map.lock().unwrap();
                             km.retain(|_, v| v != &hotkey);
                             km.insert(new_code, hotkey.clone());
                         }
-
-                        // Esco dalla modalità cambia
                         app.changing_keys = None;
                     }
                 }

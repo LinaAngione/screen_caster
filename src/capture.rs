@@ -55,7 +55,6 @@ pub mod capture {
                 Ok(remove_alpha(img))
             },
             Err(e) => {
-                println!("Failed to capture screenshot: {}", e);
                 Err(e)
             }
         }
