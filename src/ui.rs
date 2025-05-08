@@ -10,7 +10,7 @@ pub mod ui {
     use egui::load::SizedTexture;
     use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
 
-    const TOP_PANEL_HEIGHT: f32 = 60.0;
+    const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 115.0;
     const BUTTON_WIDTH: f32 = 90.0;
     const BUTTON_HEIGHT: f32 = 40.0;
@@ -19,7 +19,6 @@ pub mod ui {
         let mut next_state = MainMenu;
 
         if app.escape == true {
-
             //esci dall'appl
             app.escape = false;
         }
@@ -239,7 +238,7 @@ pub mod ui {
         }
 
         egui::TopBottomPanel::top("title")
-            .exact_height(TOP_PANEL_HEIGHT * 1.8)
+            .exact_height(TOP_PANEL_HEIGHT * 2.2)
             .resizable(false)
             .show(ctx, |ui| {
                 ui.add_space(8.0);
@@ -372,7 +371,7 @@ pub mod ui {
             app.escape = false;
         }
         egui::TopBottomPanel::top("top_panel")
-            .exact_height(TOP_PANEL_HEIGHT)
+            .exact_height(TOP_PANEL_HEIGHT + 20f32)
             .resizable(false)
             .show(ctx, |ui| {
                 ui.add_space(8.0);
