@@ -1,4 +1,5 @@
 pub mod ui {
+    use std::fmt::format;
     use crate::capture::capture::get_monitors;
     use crate::egui::PointerButton;
     use crate::network::network::Quality;
@@ -409,7 +410,7 @@ pub mod ui {
                                 .get_keycode_for_hotkey(k.key().clone())
                                 .map(|kc| format!("{:?}", kc))
                                 .unwrap_or_else(|| "-".to_string());
-                            ui.heading(keycode);
+                            ui.heading(format!("Ctrl + Alt + {keycode}"));
                         });
                     }
                 }
