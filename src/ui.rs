@@ -9,9 +9,8 @@ pub mod ui {
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
     use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke, Vec2};
-    use egui::ViewportCommand::Fullscreen;
 
-    const TOP_PANEL_HEIGHT: f32 = 40.0;
+    const TOP_PANEL_HEIGHT: f32 = 60.0;
     const SIDE_PANEL_WIDTH: f32 = 115.0;
     const BUTTON_WIDTH: f32 = 90.0;
     const BUTTON_HEIGHT: f32 = 40.0;

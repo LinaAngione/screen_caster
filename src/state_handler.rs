@@ -331,7 +331,7 @@ pub mod state{
                             if let Some(img) = img {
                                 self.previous_image_size = (img.width(), img.height());
                                 //set image as texture after conversion in the appropriate format(ColorImage)
-                                app.texture = Some(ctx.load_texture("image_texture", as_color_image(img.clone()), TextureOptions::LINEAR));
+                                if !app.paused {app.texture = Some(ctx.load_texture("image_texture", as_color_image(img.clone()), TextureOptions::LINEAR))}
                             }
                         }
 
