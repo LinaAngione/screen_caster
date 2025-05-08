@@ -1,9 +1,9 @@
 pub mod capture {
-    use image::ImageError;
-use egui::ColorImage;
+    use egui::ColorImage;
     use image::codecs::jpeg::JpegEncoder;
+    use image::ImageError;
     use image::ImageFormat::Jpeg;
-    use image::{imageops, ExtendedColorType, GenericImageView, RgbImage, Rgba};
+    use image::{imageops, ExtendedColorType, RgbImage};
     use std::io::Cursor;
     use xcap::image::RgbaImage;
     use xcap::Monitor;
@@ -61,25 +61,7 @@ use egui::ColorImage;
         }
     }
 
-    pub fn crop_image(img: &RgbImage, x: u32, y: u32, width: u32, height: u32) -> RgbImage {
 
-        let mut cropped_pixels = Vec::with_capacity((width * height) as usize);
-
-        for j in 0..height {
-            for i in 0..width {
-                let orig_x = x + i;
-                let orig_y = y + j;
-
-                let pixel_index = (orig_y * img.width() + orig_x) as usize;
-                let pixel_slice = img.pixels().nth(pixel_index).unwrap().0.as_slice();   //todo check if work correctly
-                for p in pixel_slice {
-                    cropped_pixels.push(*p);
-                }
-            }
-        }
-
-        RgbImage::from_raw(width, height, cropped_pixels).expect("Failed to crop image")
-    }
     pub fn safe_crop_image(img: &RgbImage, x: u32, y: u32, w: u32, h: u32) -> RgbImage {
         let img_w = img.width();
         let img_h = img.height();
@@ -100,25 +82,7 @@ use egui::ColorImage;
         screenshots
     }
 
-    pub fn resize_rgba_image(image: &ColorImage, quality: f32) -> RgbaImage {
-        let old_w = image.size[0];
-        let old_h = image.size[1];
-        let new_w = ((old_w as f32) * quality).round() as u32;
-        let new_h = ((old_h as f32) * quality).round() as u32;
-        let mut new_image = RgbaImage::new(new_w, new_h);
-        for y in 0..new_h {
-            for x in 0..new_w {
-                // Map the coordinate in the new image back to the original image using nearest neighbor.
-                let orig_x = (((x as f32) / quality).floor() as usize).min(old_w - 1);
-                let orig_y = (((y as f32) / quality).floor() as usize).min(old_h - 1);
-                let index = orig_y * old_w + orig_x;
-                let color32 = image.pixels[index];
-                let pixel = Rgba(color32.to_array());
-                new_image.put_pixel(x, y, pixel);
-            }
-        }
-        new_image
-    }
+
 
     pub fn as_color_image(img: RgbImage) -> ColorImage {
         let size = [img.width() as usize, img.height() as usize];

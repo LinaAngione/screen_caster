@@ -6,7 +6,6 @@ pub mod state{
     use crate::{MyApp, FRAMERATE};
     use eframe::epaint::textures::TextureOptions;
     use eframe::epaint::ColorImage;
-    use egui::ViewportCommand::Fullscreen;
     use image::{Pixel, RgbImage};
     use std::net::SocketAddr;
     use std::str::FromStr;
@@ -26,7 +25,6 @@ pub mod state{
     {
         MainMenu,
         MonitorSelection,
-        PortionSelection,
         KeysCustomization,
         SetUpSender,
         Sending,
@@ -350,12 +348,6 @@ pub mod state{
                         self.state = monitor_selection_ui(ctx, app, app.monitor_preview.clone());
                     }
 
-                    PortionSelection => {
-                        // Show the portion selection UI overlay
-                        portion_selection_ui(ctx, app);
-
-                    }
-
                     KeysCustomization => {
                         self.state = key_customization_ui(ctx, app);
                     }
@@ -374,7 +366,7 @@ pub mod state{
                 }
             }
 
-            fn on_state_change(&mut self, app: &mut MyApp, ctx: &egui::Context) {
+            fn on_state_change(&mut self, app: &mut MyApp, _ctx: &egui::Context) {
                 self.reset = false;
                 self.monitor_count = 0;
                 app.keys.key_reset_all();

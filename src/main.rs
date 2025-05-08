@@ -4,20 +4,19 @@ mod state_handler;
 mod key_handler;
 mod network;
 
-use std::{env, thread};
-use std::collections::HashMap;
-use std::sync::Arc;
-use crate::capture::capture::{primary_monitor};
+use crate::capture::capture::primary_monitor;
+use crossbeam_channel::{bounded, Receiver, Sender};
+use device_query::{DeviceQuery, DeviceState, Keycode};
 use eframe::egui::{self, ColorImage, TextureHandle};
 use eframe::emath::Pos2;
 use eframe::{App, Frame, HardwareAcceleration};
-use egui::{Vec2, ViewportCommand};
-use egui::{Key, Rect, ViewportBuilder, Visuals};
-use std::time::{Duration, Instant};
-use crossbeam_channel::{bounded, Receiver, Sender};
-use device_query::{DeviceQuery, DeviceState, Keycode};
-use image::RgbImage;
+use egui::{Rect, ViewportBuilder, Visuals};
+use egui::Vec2;
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use std::thread;
 use xcap::Monitor;
 
 use crate::key_handler::key::KeyHandler;
@@ -124,7 +123,6 @@ struct MyApp {
     paused: bool,
     escape:bool,
     resize:bool,
-    accept_once_flag: bool,
 
 }
 
@@ -161,7 +159,6 @@ impl MyApp {
             paused: false,
             escape:false,
             resize:false,
-            accept_once_flag: true,
 
         }
     }
@@ -200,14 +197,14 @@ impl App for MyApp {
                 }
             }}
 
-        if(self.escape==true && self.state_handler.state==MainMenu){
+        if self.escape==true && self.state_handler.state==MainMenu {
             std::process::exit(0);
         }
 
-        if(self.state_handler.state!=Sending){
+        if self.state_handler.state!=Sending {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
         }
-        else if(self.fullscreen==true){
+        else if self.fullscreen==true {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
             self.fullscreen=false;
         }

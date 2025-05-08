@@ -1,5 +1,4 @@
 pub mod ui {
-    use std::fmt::format;
     use crate::capture::capture::get_monitors;
     use crate::egui::PointerButton;
     use crate::network::network::Quality;
@@ -9,7 +8,7 @@ pub mod ui {
     use device_query::{DeviceQuery, DeviceState};
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
-    use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke, Vec2};
+    use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
 
     const TOP_PANEL_HEIGHT: f32 = 60.0;
     const SIDE_PANEL_WIDTH: f32 = 115.0;
@@ -19,7 +18,7 @@ pub mod ui {
     pub fn main_menu_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = MainMenu;
 
-        if (app.escape == true) {
+        if app.escape == true {
 
             //esci dall'appl
             app.escape = false;
@@ -152,7 +151,7 @@ pub mod ui {
         // app.keys.update_keys_on_press(ctx);
 
         //toggle fullscreen
-        if (app.escape) {
+        if app.escape {
             next_state = ConnectReceiver;
             app.escape = false;
         } else if !app.fullscreen {
@@ -181,7 +180,7 @@ pub mod ui {
     pub fn monitor_selection_ui(ctx: &Context, app: &mut MyApp, screenshots: Vec<ColorImage>) -> State {
         let mut next_state = MonitorSelection;
 
-        if (app.escape) {
+        if app.escape {
             next_state = MainMenu;
             app.escape = false;
         }
@@ -232,7 +231,7 @@ pub mod ui {
     pub fn portion_selection_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = Sending;
 
-        if (app.escape == true) {
+        if app.escape == true {
             next_state = Sending;
             app.resize = false;
             app.crop = None;
@@ -368,7 +367,7 @@ pub mod ui {
 
     pub fn key_customization_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = KeysCustomization;
-        if (app.escape == true) {
+        if app.escape == true {
             next_state = MainMenu;
             app.escape = false;
         }
@@ -415,7 +414,7 @@ pub mod ui {
                     }
                 }
 
-                Some((name, hotkey)) => {
+                Some((_name, hotkey)) => {
                     ui.centered_and_justified(|ui| {
                         ui.heading("Press any key...");
                     });
@@ -491,10 +490,10 @@ pub mod ui {
         let mut next_state = ConnectReceiver;
 
         app.keys.update_keys_on_press(ctx, &app.hotkey_receiver);
-        let mut abort = false;
+        let abort = false;
         let mut enter_pressed = false;
 
-        if (app.escape) {
+        if app.escape {
             next_state = MainMenu;
             app.escape = false;
         }
@@ -573,7 +572,7 @@ pub mod ui {
 
     pub fn set_socket_ui(ctx: &Context, ready: bool, app: &mut MyApp) -> State {
         let mut next_state = SetUpSender;
-        if (app.escape == true) {
+        if app.escape == true {
             next_state = MonitorSelection;
             app.escape = false;
         }
