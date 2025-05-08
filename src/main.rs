@@ -201,7 +201,6 @@ impl App for MyApp {
             }}
 
         if(self.escape==true && self.state_handler.state==MainMenu){
-
             std::process::exit(0);
         }
 
@@ -218,16 +217,18 @@ impl App for MyApp {
         ctx.set_visuals(Visuals::dark());
         //run current state routine
 
-        let mut state_machine = std::mem::replace(&mut self.state_handler, /*dummy SH*/ StateHandler::new());
-        state_machine.run(ctx, self);
-        self.state_handler = state_machine;
+        let mut state_handler = std::mem::replace(&mut self.state_handler, /*dummy SH*/ StateHandler::new());
+        state_handler.run(ctx, self);
+        self.state_handler = state_handler;
 
         self.escape = false;
        // self.resize = false; non monouso
 
         //call update every WAIT_FRAME s
-        let t = self.timer.elapsed();
-        ctx.request_repaint_after(WAIT_FRAME.saturating_sub(t));
+        if self.state_handler.state == Sending {
+            let t = self.timer.elapsed();
+            ctx.request_repaint_after(WAIT_FRAME.saturating_sub(t));
+        }
     }
 }
     /// Avvia un thread di polling per rilevare gli hotkey tramite device_query.
