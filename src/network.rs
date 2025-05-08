@@ -171,9 +171,12 @@ pub mod network {
 
             //read compressed data sent length by Sender
             let image_dim_buffer = &mut [0u8; 8];
-            let _ = self.socket.read_exact(image_dim_buffer).await.unwrap();
-            //check for info code
-            let code = u64::from_be_bytes(*image_dim_buffer);
+            
+            //read image and check for info code
+            let code =  match self.socket.read_exact(image_dim_buffer).await{
+                Ok(_) => {u64::from_be_bytes(*image_dim_buffer)}
+                Err(_) => {CLOSE_CONNECTION_CODE}
+            };
             if code == CLOSE_CONNECTION_CODE {
                 return Err(CLOSE_CONNECTION_CODE)
             }
