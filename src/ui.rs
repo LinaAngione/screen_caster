@@ -9,6 +9,7 @@ pub mod ui {
     use eframe::epaint::textures::TextureOptions;
     use egui::load::SizedTexture;
     use egui::{Button, Color32, ColorImage, Context, CornerRadius, Image, ImageButton, Pos2, Rect, RichText, Stroke};
+    use local_ip_address::local_ip;
 
     const TOP_PANEL_HEIGHT: f32 = 40.0;
     const SIDE_PANEL_WIDTH: f32 = 115.0;
@@ -44,9 +45,7 @@ pub mod ui {
                 }
             });
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.horizontal_centered(|ui| {
-                ui.heading(RichText::new(" EZ STREAM").size(ui.available_width() * 0.13))
-            })
+            ui.heading(RichText::new(" EZ STREAM").size(ui.available_width() * 0.13))
         });
         next_state
     }
@@ -125,7 +124,6 @@ pub mod ui {
                             ui.selectable_value(quality, Quality::Low, "Low");
                             ui.selectable_value(quality, Quality::Normal, "Base");
                             ui.selectable_value(quality, Quality::High, "High");
-                            ui.selectable_value(quality, Quality::Max, "Best");
                         });
                     ui.add_space(8.0);
                     ui.visuals_mut().widgets.active.weak_bg_fill = Color32::RED;
@@ -472,7 +470,7 @@ pub mod ui {
         }
     }
 
-    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String), err: bool, thread_launched: bool) -> (bool, Option<String>, bool, State) {
+    pub fn write_ip_ui(ctx: &Context, app: &mut MyApp, addr: &mut (String, String, String, String, String), err: &mut bool, thread_launched: bool) -> (bool, Option<String>, bool, State) {
         let mut inserted_addr = None;
         let mut next_state = ConnectReceiver;
 
@@ -509,6 +507,7 @@ pub mod ui {
                         addr.4 = "8080".to_string();
                         inserted_addr = Some(format!("{}.{}.{}.{}:{}", addr.0, addr.1, addr.2, addr.3, addr.4));
                         enter_pressed = true;
+                        *err = false;
                     }
                 } else {
                     ui.visuals_mut().widgets.active.bg_fill = Color32::LIGHT_GRAY;
@@ -545,11 +544,10 @@ pub mod ui {
                     sanitize_ip_segment(&mut addr.2);
                     sanitize_ip_segment(&mut addr.3);
                 });
-                if err {
-                    ui.add_space(8.0);
+                ui.add_space(12.0);
+                if *err {
                     ui.heading(RichText::new("Can't connect: try again or change ip").color(Color32::RED));
                 } else if thread_launched {
-                    ui.add_space(8.0);
                     ui.heading(RichText::new("Trying to connect. Please wait...").color(Color32::YELLOW));
                 }
             });
@@ -591,7 +589,11 @@ pub mod ui {
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(16.0);
             if ready {
-                ui.heading("SERVER READY");
+                ui.heading(RichText::new("SERVER READY").color(Color32::GREEN).size(32.0));
+                ui.add_space(8.0);
+                ui.label(RichText::new("Server listening at:".to_string()).size(28.0).color(Color32::GREEN));
+                ui.add_space(4.0);
+                ui.label(RichText::new(local_ip().expect("No local IP found").to_string()).color(Color32::GREEN).size(28.0));
             } else {
                 ui.heading("Waiting for server set up ...");
             }

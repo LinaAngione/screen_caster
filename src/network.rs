@@ -22,17 +22,15 @@ pub mod network {
         Low = 0,
         Normal,
         High,
-        Max,
     }
 
 
     impl Quality {
         pub fn map_to_quality_level(&self) -> u8 {
             match self {
-                Quality::Low => {25}
-                Quality::Normal => {50}
-                Quality::High => {75}
-                Quality::Max => {100}
+                Quality::Low => {10}
+                Quality::Normal => {25}
+                Quality::High => {50}
             }
         }
     }
@@ -40,10 +38,9 @@ pub mod network {
     impl From<u8> for Quality {
         fn from(quality_u8: u8) -> Quality {
             match quality_u8 {
-                25 => Quality::Low,
-                50 => Quality::Normal,
-                75 => Quality::High,
-                100 => Quality::Max,
+                10 => Quality::Low,
+                25 => Quality::Normal,
+                50 => Quality::High,
                 _ => Quality::Normal,
             }
         }

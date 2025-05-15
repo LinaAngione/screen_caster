@@ -239,7 +239,7 @@ pub mod state{
 
                 ConnectReceiver => {
                         let (ip_ready, server_address, abort_to_main_menu, state) =
-                            write_ip_ui(ctx, app, &mut self.tmp_addr, self.error_wrong_ip, self.receiver_setup_handle.is_some());
+                            write_ip_ui(ctx, app, &mut self.tmp_addr, &mut self.error_wrong_ip, self.receiver_setup_handle.is_some());
                         self.state = state;
                         if ip_ready && self.receiver_setup_handle.is_none() {
                             if server_address.is_some() {
