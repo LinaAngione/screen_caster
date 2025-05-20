@@ -269,11 +269,6 @@ pub mod ui {
                     let image_rect = Rect::from_center_size(center, display_size);
                     let offset = image_rect.min;
 
-                    let response = ui.put(
-                        image_rect,
-                        Image::from_texture(SizedTexture::new(texture.id(), display_size)),
-                    );
-
                     let mut sx1 = 0.0;
                     let mut sy1 = 0.0;
                     let mut sx2 = 0.0;
