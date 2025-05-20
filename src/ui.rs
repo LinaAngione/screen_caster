@@ -109,9 +109,7 @@ pub mod ui {
                         if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("RESIZE")).clicked() {
                             app.drag = MouseDragHandler::default();
                             app.resize = true;
-                            //app.fullscreen = false;
                             app.escape = false;
-                            //next_state = PortionSelection;
                         }
                     }
                     ui.add_space(8.0);
@@ -226,7 +224,7 @@ pub mod ui {
     pub fn portion_selection_ui(ctx: &Context, app: &mut MyApp) -> State {
         let mut next_state = Sending;
 
-        if app.escape == true {
+        if app.escape {
             next_state = Sending;
             app.resize = false;
             app.crop = None;
@@ -240,18 +238,25 @@ pub mod ui {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.add_space(1.0);
-                    if ui.add_sized(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT), Button::new("BACK")).clicked() {
+                    if ui
+                        .add_sized(
+                            egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT),
+                            Button::new("BACK"),
+                        )
+                        .clicked()
+                    {
                         next_state = Sending;
                         app.resize = false;
                         app.crop = None;
                         app.escape = false;
-                    };
+                    }
                     ui.add_space(2.0);
                     ui.heading("RESIZE AREA SHOWN");
                 });
                 ui.add_space(4.0);
                 ui.heading("drag with your mouse to select the area")
             });
+
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.centered_and_justified(|ui| {
                 if let Some(ref mut texture) = &mut app.texture {
@@ -259,96 +264,78 @@ pub mod ui {
                     let tex_size = texture.size_vec2();
                     let scale = (available.x / tex_size.x).min(available.y / tex_size.y);
                     let display_size = tex_size * scale;
-                    let offset = Pos2::new(
-                        (available.x - display_size.x) / 2.0,
-                        (available.y - display_size.y) / 2.0,
+
+                    let center = ui.min_rect().center();
+                    let image_rect = Rect::from_center_size(center, display_size);
+                    let offset = image_rect.min;
+
+                    let response = ui.put(
+                        image_rect,
+                        Image::from_texture(SizedTexture::new(texture.id(), display_size)),
                     );
 
-
                     let mut sx1 = 0.0;
-                    let mut sx2 = 0.0;
                     let mut sy1 = 0.0;
+                    let mut sx2 = 0.0;
                     let mut sy2 = 0.0;
-                    let mut square_renderable = false;
+
                     ctx.input(|i| {
                         if i.pointer.button_pressed(PointerButton::Primary) {
                             if let Some(pos) = i.pointer.press_origin() {
-                                app.drag.pressed = true;
-                                app.drag.start_pos = pos;
-                            } else {
-                                // drag does not start without a valid starting point
-                                app.drag.pressed = false;
-                                return;
-                            }
-                        }
-
-                        if app.drag.pressed == true {
-                            if let Some(s) = i.pointer.press_origin() {
-                                if let Some(f) = i.pointer.latest_pos() {
-                                    square_renderable = true;
-                                    sx1 = s.x;
-                                    sy1 = s.y;
-                                    sx2 = f.x;
-                                    sy2 = f.y;
+                                if image_rect.contains(pos) {
+                                    app.drag.pressed = true;
+                                    app.drag.start_pos = pos;
                                 }
                             }
+                        }
+                        if app.drag.pressed {
+                            if let Some(pos) = i.pointer.latest_pos() {
+                                sx1 = app.drag.start_pos.x;
+                                sy1 = app.drag.start_pos.y;
+                                sx2 = pos.x;
+                                sy2 = pos.y;
+                            }
                             if i.pointer.button_released(PointerButton::Primary) {
-
                                 app.drag.end_pos = i.pointer.latest_pos().unwrap_or(app.drag.start_pos);
-
-                                //Conversion function
                                 let to_img = |p: Pos2| {
-                                    let delta = p - offset;
-                                    Pos2::new((delta.x / scale).clamp(0.0, tex_size.x),
-                                              (delta.y / scale).clamp(0.0, tex_size.y))
+                                    let local = p - offset;
+                                    Pos2::new(
+                                        (local.x / scale).clamp(0.0, tex_size.x),
+                                        (local.y / scale).clamp(0.0, tex_size.y),
+                                    )
                                 };
-
                                 let p1 = to_img(app.drag.start_pos);
                                 let p2 = to_img(app.drag.end_pos);
-
-                                //top-left bottom-right line
                                 let x1 = p1.x.min(p2.x);
                                 let y1 = p1.y.min(p2.y);
                                 let x2 = p1.x.max(p2.x);
                                 let y2 = p1.y.max(p2.y);
-
-                                //5px min dimension
                                 if x2 - x1 > 5.0 && y2 - y1 > 5.0 {
-                                    app.crop = Some(Rect::from_min_max(
-                                        Pos2::new(x1, y1),
-                                        Pos2::new(x2, y2),
-                                    ));
+                                    app.crop = Some(Rect::from_min_max(Pos2::new(x1, y1), Pos2::new(x2, y2)));
                                 }
-
                                 app.drag.pressed = false;
-
                             }
                         }
                     });
 
-                    ui.add_sized(display_size, Image::from_texture(
-                        SizedTexture::new(texture.id(), display_size)));
-
-                    //square highlighter of crop area handling
                     if app.drag.pressed {
-                        if sx1 > sx2 {
-                            std::mem::swap(&mut sx1, &mut sx2);
-                        }
-                        if sy1 > sy2 {
-                            std::mem::swap(&mut sy1, &mut sy2);
-                        }
-                        if sx2 - sx1 > 8.0 && sy2 - sy1 > 8.0 {
-                            let rect = Rect::from_points(&[Pos2::new(sx1, sy1), Pos2::new(sx2, sy2)]);
-                            ui.put(rect, Button::new("")
+                        let x0 = sx1.min(sx2);
+                        let y0 = sy1.min(sy2);
+                        let w = (sx2 - sx1).abs();
+                        let h = (sy2 - sy1).abs();
+                        let drag_rect = Rect::from_min_size(Pos2::new(x0, y0), egui::vec2(w, h));
+                        ui.put(
+                            drag_rect,
+                            Button::new("")
                                 .corner_radius(CornerRadius::ZERO)
                                 .stroke(Stroke::new(2.0, Color32::DARK_GRAY))
-                                .fill(Color32::from_rgba_unmultiplied(160, 160, 160, 20)));
-                        }
+                                .fill(Color32::from_rgba_unmultiplied(160, 160, 160, 20)),
+                        );
                     }
                 }
             });
         });
-        ctx.request_repaint();
+
         next_state
     }
 
