@@ -81,11 +81,17 @@ pub mod ui {
             //handle hotkeys
             //app.keys.update_keys_on_press(ctx);
             egui::TopBottomPanel::top("title")
-                .exact_height(TOP_PANEL_HEIGHT)
+                .exact_height(TOP_PANEL_HEIGHT * 1.4)
                 .resizable(false)
                 .show(ctx, |ui| {
                     ui.add_space(8.0);
                     ui.heading("STREAMING");
+                    ui.add_space(4.0);
+                    let ip = match local_ip() {
+                        Ok(ip) => ip.to_string(),
+                        Err(_) => "".to_string(),
+                    };
+                    ui.label(ip);
                 });
 
             egui::SidePanel::left("buttons")
@@ -208,7 +214,7 @@ pub mod ui {
                     let tex_size_f32 = (tex_size[0] as f32, tex_size[1] as f32);
                     let scale_x = available[0] / tex_size_f32.0;
                     let scale_y = available[1] / tex_size_f32.1;
-                    let scale = scale_x.min(scale_y);
+                    let scale = scale_x.min(scale_y) * 0.92;
                     let scaled_size = (tex_size_f32.0 * scale / n, tex_size_f32.1 * scale / n);
                     if ui.add(ImageButton::new(SizedTexture::new(texture.id(), scaled_size))).clicked() {
                         app.monitor = get_monitors().into_iter().nth(cnt).unwrap();
@@ -312,6 +318,9 @@ pub mod ui {
                             }
                         }
                     });
+
+                    ui.add_sized(display_size, Image::from_texture(SizedTexture::new(texture.id(), display_size)));
+
 
                     if app.drag.pressed {
                         let x0 = sx1.min(sx2);
@@ -575,7 +584,11 @@ pub mod ui {
                 ui.add_space(8.0);
                 ui.label(RichText::new("Server listening at:".to_string()).size(28.0).color(Color32::GREEN));
                 ui.add_space(4.0);
-                ui.label(RichText::new(local_ip().expect("No local IP found").to_string()).color(Color32::GREEN).size(28.0));
+                let ip = match local_ip() {
+                    Ok(ip) => ip.to_string(),
+                    Err(_) => "".to_string(),
+                };
+                ui.label(RichText::new(ip).color(Color32::GREEN).size(28.0));
             } else {
                 ui.heading("Waiting for server set up ...");
             }
